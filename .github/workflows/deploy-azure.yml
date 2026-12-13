@@ -1,0 +1,48 @@
+# Manual, environment-gated deployment. Never runs on push. Requires a GitHub environment with
+# required reviewers and OIDC federated credentials (no client secrets). See infrastructure/azure/README.md.
+name: Deploy to Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, prod]
+        default: dev
+      deploy_apps:
+        description: Deploy container apps (images must be pushed)
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+      FINFLOW_IMAGE_TAG: ${{ github.sha }}
+      FINFLOW_PG_PASSWORD: ${{ secrets.FINFLOW_PG_PASSWORD }}
+      FINFLOW_JWT_SECRET: ${{ secrets.FINFLOW_JWT_SECRET }}
+      AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+      AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: What-if
+        run: scripts/azure_deploy.sh --rg "$RG" --env "${{ inputs.environment }}"
+      - name: Infrastructure
+        run: scripts/azure_deploy.sh --rg "$RG" --env "${{ inputs.environment }}" --confirm
+      - name: Build & push images (ACR Tasks)
+        run: scripts/azure_deploy.sh --rg "$RG" --env "${{ inputs.environment }}" --tag "$FINFLOW_IMAGE_TAG" --push --confirm
+      - name: Container apps
+        if: ${{ inputs.deploy_apps }}
+        run: scripts/azure_deploy.sh --rg "$RG" --env "${{ inputs.environment }}" --tag "$FINFLOW_IMAGE_TAG" --apps --confirm

@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-surface-muted text-ink antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+  ::selection { @apply bg-brand-100; }
+}
+
+@layer components {
+  .label-xs { @apply text-2xs font-semibold uppercase tracking-wider text-ink-faint; }
+  .mono { @apply font-mono text-[0.8125rem]; }
+}

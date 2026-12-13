@@ -1,0 +1,38 @@
+param name string
+param location string
+param tags object
+param purgeProtection bool = false
+@secure()
+param jwtSecret string
+@secure()
+param databaseUrl string
+
+resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: name
+  location: location
+  tags: tags
+  properties: {
+    tenantId: subscription().tenantId
+    sku: { family: 'A', name: 'standard' }
+    enableRbacAuthorization: true
+    enableSoftDelete: true
+    softDeleteRetentionInDays: 30
+    enablePurgeProtection: purgeProtection ? true : null
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource jwt 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: kv
+  name: 'finflow-jwt-secret'
+  properties: { value: jwtSecret }
+}
+
+resource dbUrl 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: kv
+  name: 'finflow-database-url'
+  properties: { value: databaseUrl }
+}
+
+output name string = kv.name
+output uri string = kv.properties.vaultUri

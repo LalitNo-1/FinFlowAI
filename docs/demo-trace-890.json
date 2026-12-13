@@ -1,0 +1,813 @@
+{
+ "case": {
+  "case_ref": "CASE-20261208-0B3FC2",
+  "status": "AWAITING_APPROVAL",
+  "priority": "HIGH",
+  "risk_score": 80,
+  "risk_level": "HIGH",
+  "total_amount": "1265.49",
+  "currency": "USD",
+  "assignee_name": "Avery Analyst",
+  "evidence_completeness": "1.00",
+  "is_evidence_complete": true,
+  "verification_status": "PASSED",
+  "idempotency_key": "case:v1:tok_bff16692f43a29c1:5aeabd82-4742-42d9-bfed-4818a3c73255",
+  "correlation_key": "acct:tok_bff16692f43a29c1"
+ },
+ "alerts": [
+  {
+   "alert_ref": "ALT-5AEABD8247",
+   "rule_code": "HIGH_VALUE_ELECTRONICS",
+   "severity": "HIGH",
+   "transaction_ref": "TXN-2A185982C0",
+   "correlation_status": "CORRELATED",
+   "investigation_status": "CASED",
+   "occurred_at": "2026-12-08T17:03:00.117449Z"
+  },
+  {
+   "alert_ref": "ALT-966891002B",
+   "rule_code": "VELOCITY_3_IN_5M",
+   "severity": "HIGH",
+   "transaction_ref": "TXN-EDE893ABFE",
+   "correlation_status": "CORRELATED",
+   "investigation_status": "CASED",
+   "occurred_at": "2026-12-08T17:04:50.117449Z"
+  },
+  {
+   "alert_ref": "ALT-9CDFFC28E2",
+   "rule_code": "NEW_DEVICE_SIGNAL",
+   "severity": "HIGH",
+   "transaction_ref": "TXN-8F9EB27403",
+   "correlation_status": "CORRELATED",
+   "investigation_status": "CASED",
+   "occurred_at": "2026-12-08T17:06:50.117449Z"
+  },
+  {
+   "alert_ref": "ALT-4A89ACECEA",
+   "rule_code": "HIGH_VALUE_ELECTRONICS",
+   "severity": "HIGH",
+   "transaction_ref": "TXN-2A185982C0",
+   "correlation_status": "DUPLICATE",
+   "investigation_status": "DUPLICATE",
+   "occurred_at": "2026-12-08T17:03:02.117449Z"
+  }
+ ],
+ "keys": [
+  "account_token",
+  "alert_count",
+  "alerts",
+  "analysis",
+  "analysis_history",
+  "approvals",
+  "assigned_to_id",
+  "assignee_name",
+  "case_ref",
+  "correlation_id",
+  "correlation_key",
+  "created_at",
+  "currency",
+  "devices",
+  "disposition",
+  "disposition_at",
+  "disposition_by_name",
+  "disposition_note",
+  "evidence",
+  "evidence_completeness",
+  "executions",
+  "history",
+  "id",
+  "idempotency_key",
+  "investigation_completed_at",
+  "investigation_started_at",
+  "is_evidence_complete",
+  "is_historical",
+  "merchants",
+  "missing_evidence",
+  "policy_version",
+  "primary_transaction_ref",
+  "priority",
+  "risk_level",
+  "risk_score",
+  "status",
+  "status_history",
+  "summary",
+  "total_amount",
+  "transactions",
+  "updated_at",
+  "verification_detail",
+  "verification_status",
+  "version",
+  "window_end",
+  "window_start"
+ ],
+ "status_history": [
+  {
+   "at": "2026-12-08T17:08:00.259062+00:00",
+   "by": "Event Intake",
+   "note": "3 alert(s) received",
+   "status": "RECEIVED"
+  },
+  {
+   "at": "2026-12-08T17:08:00.259069+00:00",
+   "by": "Alert Correlator",
+   "note": "event schema and identifiers validated",
+   "status": "VALIDATED"
+  },
+  {
+   "at": "2026-12-08T17:08:00.259071+00:00",
+   "by": "Case Orchestrator",
+   "note": "evidence collected, risk analysed, actions approved by policy gateway",
+   "status": "PLANNED"
+  },
+  {
+   "at": "2026-12-08T17:08:00.288814+00:00",
+   "by": "Safety & Verification Agent",
+   "note": "read-back verification passed; awaiting analyst disposition",
+   "status": "AWAITING_APPROVAL"
+  }
+ ],
+ "evidence": [
+  {
+   "evidence_ref": "EV-MRC-MRC-ELEC-001",
+   "evidence_type": "MERCHANT",
+   "source_system": "merchant_api",
+   "source_record_id": "MRC-ELEC-001",
+   "retrieval_status": "RETRIEVED",
+   "description": "Northwind Electronics (Synthetic) \u2014 Electronics stores (MCC 5732, US)"
+  },
+  {
+   "evidence_ref": "EV-TXN-TXN-2A185982C0",
+   "evidence_type": "TRANSACTION",
+   "source_system": "transaction_api",
+   "source_record_id": "TXN-2A185982C0",
+   "retrieval_status": "RETRIEVED",
+   "description": "USD 890.00 card not present payment at MRC-ELEC-001"
+  },
+  {
+   "evidence_ref": "EV-HIST-tok_bff16692f43a29c1",
+   "evidence_type": "ACCOUNT_HISTORY",
+   "source_system": "transaction_api",
+   "source_record_id": "tok_bff16692f43a29c1",
+   "retrieval_status": "RETRIEVED",
+   "description": "8 prior transaction(s) in 90 days; median 62.58 USD"
+  },
+  {
+   "evidence_ref": "EV-TXN-TXN-EDE893ABFE",
+   "evidence_type": "TRANSACTION",
+   "source_system": "transaction_api",
+   "source_record_id": "TXN-EDE893ABFE",
+   "retrieval_status": "RETRIEVED",
+   "description": "USD 245.50 card not present payment at MRC-ELEC-001"
+  },
+  {
+   "evidence_ref": "EV-TXN-TXN-8F9EB27403",
+   "evidence_type": "TRANSACTION",
+   "source_system": "transaction_api",
+   "source_record_id": "TXN-8F9EB27403",
+   "retrieval_status": "RETRIEVED",
+   "description": "USD 129.99 card not present payment at MRC-ELEC-001"
+  },
+  {
+   "evidence_ref": "EV-DEV-DEV-3063B383",
+   "evidence_type": "DEVICE",
+   "source_system": "device_intel_api",
+   "source_record_id": "DEV-3063B383",
+   "retrieval_status": "RETRIEVED",
+   "description": "Laptop (Windows 11) first seen 2026-12-08 16:56 UTC, not trusted"
+  },
+  {
+   "evidence_ref": "EV-PRIOR-tok_bff16692f43a29c1",
+   "evidence_type": "PRIOR_CASE",
+   "source_system": "case_management_api",
+   "source_record_id": "tok_bff16692f43a29c1",
+   "retrieval_status": "RETRIEVED",
+   "description": "0 prior case(s); 0 alert(s) in the previous 30 days"
+  }
+ ],
+ "analysis": {
+  "risk_score": 80,
+  "risk_level": "HIGH",
+  "rule_set_version": "rules-2026.12-v1",
+  "llm_provider": "mock",
+  "llm_model": "finflow-mock-explainer-v1",
+  "llm_output_valid": true,
+  "indicators": [
+   {
+    "code": "VELOCITY_BURST",
+    "triggered": true,
+    "score_contribution": 25,
+    "observed_value": "3 payment(s) within 3.8 minute(s)",
+    "evidence_refs": [
+     "EV-TXN-TXN-2A185982C0",
+     "EV-TXN-TXN-EDE893ABFE",
+     "EV-TXN-TXN-8F9EB27403"
+    ]
+   },
+   {
+    "code": "NEW_DEVICE",
+    "triggered": true,
+    "score_contribution": 20,
+    "observed_value": "DEV-3063B383 (0.12h old)",
+    "evidence_refs": [
+     "EV-DEV-DEV-3063B383"
+    ]
+   },
+   {
+    "code": "AMOUNT_ANOMALY",
+    "triggered": true,
+    "score_contribution": 20,
+    "observed_value": "max 890.00 vs median 62.58",
+    "evidence_refs": [
+     "EV-HIST-tok_bff16692f43a29c1",
+     "EV-TXN-TXN-2A185982C0",
+     "EV-TXN-TXN-EDE893ABFE",
+     "EV-TXN-TXN-8F9EB27403"
+    ]
+   },
+   {
+    "code": "HIGH_RISK_MCC",
+    "triggered": true,
+    "score_contribution": 10,
+    "observed_value": "Northwind Electronics (Synthetic) (MCC 5732)",
+    "evidence_refs": [
+     "EV-MRC-MRC-ELEC-001"
+    ]
+   },
+   {
+    "code": "PRIOR_ALERTS",
+    "triggered": false,
+    "score_contribution": 0,
+    "observed_value": "0 prior alert(s); 0 prior confirmed-suspicious case(s)",
+    "evidence_refs": [
+     "EV-PRIOR-tok_bff16692f43a29c1"
+    ]
+   },
+   {
+    "code": "GEO_MISMATCH",
+    "triggered": false,
+    "score_contribution": 0,
+    "observed_value": null,
+    "evidence_refs": []
+   },
+   {
+    "code": "CORRELATED_ALERTS",
+    "triggered": true,
+    "score_contribution": 5,
+    "observed_value": "3 alert(s)",
+    "evidence_refs": [
+     "EV-TXN-TXN-2A185982C0",
+     "EV-TXN-TXN-EDE893ABFE",
+     "EV-TXN-TXN-8F9EB27403"
+    ]
+   }
+  ],
+  "summary": "The deterministic rule engine scored this activity 80/100 (HIGH). 3 alert(s) across 3 transaction(s) totalling 1265.49 USD were correlated for tokenized account tok_bff16692f43a29c1. Triggered indicators: multiple payments in a short period, new or untrusted device, unusual transaction amount, higher-risk merchant category, multiple correlated alerts. These signals are consistent with patterns that warrant analyst review; they do not establish that fraud occurred.",
+  "hypotheses": [
+   {
+    "title": "Account takeover or unauthorized card-not-present use",
+    "plausibility": "more_plausible",
+    "supporting_indicators": [
+     "VELOCITY_BURST",
+     "NEW_DEVICE",
+     "AMOUNT_ANOMALY"
+    ]
+   },
+   {
+    "title": "Legitimate customer behaviour",
+    "plausibility": "less_plausible",
+    "supporting_indicators": [
+     "PRIOR_ALERTS",
+     "GEO_MISMATCH"
+    ]
+   }
+  ],
+  "recommended_actions": [
+   {
+    "rationale": "Correlated alerts require a single investigation record.",
+    "action_type": "CREATE_CASE"
+   },
+   {
+    "rationale": "Source-linked evidence supports analyst review.",
+    "action_type": "ATTACH_EVIDENCE"
+   },
+   {
+    "rationale": "Route to an available analyst for disposition.",
+    "action_type": "ASSIGN_CASE"
+   }
+  ],
+  "security_flags": []
+ },
+ "approvals": [
+  {
+   "action_type": "CREATE_CASE",
+   "proposed_by": "Case Orchestrator",
+   "status": "APPROVED",
+   "reason": "CREATE_CASE is permitted for autonomous agents."
+  },
+  {
+   "action_type": "ATTACH_EVIDENCE",
+   "proposed_by": "Case Orchestrator",
+   "status": "APPROVED",
+   "reason": "ATTACH_EVIDENCE is permitted for autonomous agents."
+  },
+  {
+   "action_type": "ATTACH_ANALYSIS",
+   "proposed_by": "Case Orchestrator",
+   "status": "APPROVED",
+   "reason": "ATTACH_ANALYSIS is permitted for autonomous agents."
+  },
+  {
+   "action_type": "ASSIGN_CASE",
+   "proposed_by": "Case Orchestrator",
+   "status": "APPROVED",
+   "reason": "ASSIGN_CASE is permitted for autonomous agents."
+  }
+ ],
+ "verification": {
+  "checks": [
+   {
+    "name": "case_exists",
+    "actual": "CASE-20261208-0B3FC2",
+    "passed": true,
+    "expected": "CASE-20261208-0B3FC2"
+   },
+   {
+    "name": "status_written",
+    "actual": "PLANNED",
+    "passed": true,
+    "expected": "PLANNED"
+   },
+   {
+    "name": "alerts_attached",
+    "actual": 3,
+    "passed": true,
+    "expected": 3
+   },
+   {
+    "name": "evidence_attached",
+    "actual": 7,
+    "passed": true,
+    "expected": 7
+   },
+   {
+    "name": "risk_analysis_attached",
+    "actual": [
+     1
+    ],
+    "passed": true,
+    "expected": 1
+   },
+   {
+    "name": "risk_score_matches",
+    "actual": 80,
+    "passed": true,
+    "expected": 80
+   },
+   {
+    "name": "analyst_assigned",
+    "actual": "809f359f-9f3b-4665-918f-3caebd6c781d",
+    "passed": true,
+    "expected": "809f359f-9f3b-4665-918f-3caebd6c781d"
+   }
+  ],
+  "verified_at": "2026-12-08T17:08:00.288802+00:00"
+ },
+ "executions": [
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "LangGraph Supervisor",
+   "node_name": "workflow",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.169905Z",
+   "duration_ms": 129,
+   "retry_count": 0,
+   "output_summary": {
+    "nodes": [
+     "validate_event",
+     "correlate_alerts",
+     "collect_evidence",
+     "analyze_risk",
+     "evaluate_policy",
+     "create_or_update_case",
+     "verify_case"
+    ],
+    "case_id": "f4531944-48fc-4866-b417-c4195d98ba7b",
+    "outcome": "CASE_CREATED",
+    "resumed": false
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Alert Correlator",
+   "node_name": "validate_event",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.191920Z",
+   "duration_ms": 13,
+   "retry_count": 0,
+   "output_summary": {
+    "valid": true,
+    "alert_count": 1
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Alert Correlator",
+   "node_name": "correlate_alerts",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.209014Z",
+   "duration_ms": 11,
+   "retry_count": 0,
+   "output_summary": {
+    "mode": "create",
+    "outcome": "NEW_GROUP",
+    "alert_count": 3
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Evidence Collection Agent",
+   "node_name": "collect_evidence",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.221068Z",
+   "duration_ms": 15,
+   "retry_count": 0,
+   "output_summary": {
+    "missing": 0,
+    "records": 7,
+    "complete": true,
+    "completeness": 1.0,
+    "connector_failures": []
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Risk Analyst Agent",
+   "node_name": "analyze_risk",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.239089Z",
+   "duration_ms": 4,
+   "retry_count": 0,
+   "output_summary": {
+    "triggered": [
+     "VELOCITY_BURST",
+     "NEW_DEVICE",
+     "AMOUNT_ANOMALY",
+     "HIGH_RISK_MCC",
+     "CORRELATED_ALERTS"
+    ],
+    "risk_level": "HIGH",
+    "risk_score": 80,
+    "llm_provider": "mock",
+    "security_flags": [],
+    "llm_output_valid": true
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Safety & Verification Agent",
+   "node_name": "evaluate_policy",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.244476Z",
+   "duration_ms": 9,
+   "retry_count": 0,
+   "output_summary": {
+    "blocked": [],
+    "approved": [
+     "CREATE_CASE",
+     "ATTACH_EVIDENCE",
+     "ATTACH_ANALYSIS",
+     "ASSIGN_CASE"
+    ],
+    "required_ok": true
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Case Orchestrator",
+   "node_name": "create_or_update_case",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.254657Z",
+   "duration_ms": 26,
+   "retry_count": 0,
+   "output_summary": {
+    "mode": "create",
+    "attempts": 1,
+    "case_ref": "CASE-20261208-0B3FC2",
+    "reconciled": false,
+    "assigned_to": "809f359f-9f3b-4665-918f-3caebd6c781d"
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:5a539fd9-e8db-4a31-b6f3-28531893f57b",
+   "agent_name": "Safety & Verification Agent",
+   "node_name": "verify_case",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.282945Z",
+   "duration_ms": 13,
+   "retry_count": 0,
+   "output_summary": {
+    "passed": true,
+    "final_status": "AWAITING_APPROVAL",
+    "failed_checks": []
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:7343eef9-6184-454c-89cb-3cfa9e262e2b",
+   "agent_name": "LangGraph Supervisor",
+   "node_name": "workflow",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.307464Z",
+   "duration_ms": 17,
+   "retry_count": 0,
+   "output_summary": {
+    "nodes": [
+     "validate_event",
+     "correlate_alerts"
+    ],
+    "case_id": "f4531944-48fc-4866-b417-c4195d98ba7b",
+    "outcome": "ALREADY_COVERED",
+    "resumed": false
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:7343eef9-6184-454c-89cb-3cfa9e262e2b",
+   "agent_name": "Alert Correlator",
+   "node_name": "validate_event",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.310911Z",
+   "duration_ms": 4,
+   "retry_count": 0,
+   "output_summary": {
+    "valid": true,
+    "alert_count": 1
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:7343eef9-6184-454c-89cb-3cfa9e262e2b",
+   "agent_name": "Alert Correlator",
+   "node_name": "correlate_alerts",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.316324Z",
+   "duration_ms": 4,
+   "retry_count": 0,
+   "output_summary": {
+    "mode": null,
+    "outcome": "ALREADY_COVERED",
+    "alert_count": 1
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:6456e6cd-f74e-4f51-94b9-303fb8d8466b",
+   "agent_name": "LangGraph Supervisor",
+   "node_name": "workflow",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.332708Z",
+   "duration_ms": 16,
+   "retry_count": 0,
+   "output_summary": {
+    "nodes": [
+     "validate_event",
+     "correlate_alerts"
+    ],
+    "case_id": "f4531944-48fc-4866-b417-c4195d98ba7b",
+    "outcome": "ALREADY_COVERED",
+    "resumed": false
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:6456e6cd-f74e-4f51-94b9-303fb8d8466b",
+   "agent_name": "Alert Correlator",
+   "node_name": "validate_event",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.335456Z",
+   "duration_ms": 4,
+   "retry_count": 0,
+   "output_summary": {
+    "valid": true,
+    "alert_count": 1
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:6456e6cd-f74e-4f51-94b9-303fb8d8466b",
+   "agent_name": "Alert Correlator",
+   "node_name": "correlate_alerts",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.341231Z",
+   "duration_ms": 3,
+   "retry_count": 0,
+   "output_summary": {
+    "mode": null,
+    "outcome": "ALREADY_COVERED",
+    "alert_count": 1
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:0038a244-b37e-4e59-9813-0d1300b878c2",
+   "agent_name": "LangGraph Supervisor",
+   "node_name": "workflow",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.356994Z",
+   "duration_ms": 17,
+   "retry_count": 0,
+   "output_summary": {
+    "nodes": [
+     "validate_event",
+     "correlate_alerts"
+    ],
+    "case_id": "f4531944-48fc-4866-b417-c4195d98ba7b",
+    "outcome": "DUPLICATE",
+    "resumed": false
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:0038a244-b37e-4e59-9813-0d1300b878c2",
+   "agent_name": "Alert Correlator",
+   "node_name": "validate_event",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.359554Z",
+   "duration_ms": 4,
+   "retry_count": 0,
+   "output_summary": {
+    "valid": true,
+    "alert_count": 1
+   },
+   "error": null
+  },
+  {
+   "workflow_run_id": "alert:0038a244-b37e-4e59-9813-0d1300b878c2",
+   "agent_name": "Alert Correlator",
+   "node_name": "correlate_alerts",
+   "status": "SUCCEEDED",
+   "started_at": "2026-12-08T17:08:00.365300Z",
+   "duration_ms": 5,
+   "retry_count": 0,
+   "output_summary": {
+    "mode": null,
+    "outcome": "DUPLICATE",
+    "alert_count": 1
+   },
+   "error": null
+  }
+ ],
+ "audit": [
+  {
+   "occurred_at": "2026-12-08T17:08:00.128472Z",
+   "actor_type": "USER",
+   "actor_name": "Avery Analyst",
+   "action": "ALERT_RECEIVED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.160249Z",
+   "actor_type": "USER",
+   "actor_name": "Avery Analyst",
+   "action": "ALERT_RECEIVED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.164193Z",
+   "actor_type": "USER",
+   "actor_name": "Avery Analyst",
+   "action": "ALERT_RECEIVED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.167165Z",
+   "actor_type": "USER",
+   "actor_name": "Avery Analyst",
+   "action": "ALERT_RECEIVED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.217335Z",
+   "actor_type": "AGENT",
+   "actor_name": "Alert Correlator",
+   "action": "ALERTS_CORRELATED",
+   "result": "SUCCESS",
+   "entity_type": "correlation_group"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.234199Z",
+   "actor_type": "AGENT",
+   "actor_name": "Evidence Collection Agent",
+   "action": "EVIDENCE_COLLECTED",
+   "result": "SUCCESS",
+   "entity_type": "correlation_group"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.248310Z",
+   "actor_type": "AGENT",
+   "actor_name": "Safety & Verification Agent",
+   "action": "POLICY_ALLOWED",
+   "result": "SUCCESS",
+   "entity_type": "action"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.249413Z",
+   "actor_type": "AGENT",
+   "actor_name": "Safety & Verification Agent",
+   "action": "POLICY_ALLOWED",
+   "result": "SUCCESS",
+   "entity_type": "action"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.250986Z",
+   "actor_type": "AGENT",
+   "actor_name": "Safety & Verification Agent",
+   "action": "POLICY_ALLOWED",
+   "result": "SUCCESS",
+   "entity_type": "action"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.251772Z",
+   "actor_type": "AGENT",
+   "actor_name": "Safety & Verification Agent",
+   "action": "POLICY_ALLOWED",
+   "result": "SUCCESS",
+   "entity_type": "action"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.263615Z",
+   "actor_type": "AGENT",
+   "actor_name": "Case Orchestrator",
+   "action": "CASE_CREATED",
+   "result": "SUCCESS",
+   "entity_type": "case"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.263905Z",
+   "actor_type": "AGENT",
+   "actor_name": "Case Orchestrator",
+   "action": "CASE_ASSIGNED",
+   "result": "SUCCESS",
+   "entity_type": "case"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.279435Z",
+   "actor_type": "AGENT",
+   "actor_name": "Case Orchestrator",
+   "action": "EVIDENCE_ATTACHED",
+   "result": "SUCCESS",
+   "entity_type": "case"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.279810Z",
+   "actor_type": "AGENT",
+   "actor_name": "Case Orchestrator",
+   "action": "RISK_ANALYSIS_ATTACHED",
+   "result": "SUCCESS",
+   "entity_type": "risk_analysis"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.294454Z",
+   "actor_type": "AGENT",
+   "actor_name": "Safety & Verification Agent",
+   "action": "CASE_VERIFIED",
+   "result": "SUCCESS",
+   "entity_type": "case"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.318834Z",
+   "actor_type": "AGENT",
+   "actor_name": "Alert Correlator",
+   "action": "ALERT_ALREADY_CORRELATED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.343833Z",
+   "actor_type": "AGENT",
+   "actor_name": "Alert Correlator",
+   "action": "ALERT_ALREADY_CORRELATED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  },
+  {
+   "occurred_at": "2026-12-08T17:08:00.369281Z",
+   "actor_type": "AGENT",
+   "actor_name": "Alert Correlator",
+   "action": "ALERT_DUPLICATE_DETECTED",
+   "result": "SUCCESS",
+   "entity_type": "alert"
+  }
+ ]
+}
