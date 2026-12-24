@@ -6,6 +6,8 @@ param purgeProtection bool = false
 param jwtSecret string
 @secure()
 param databaseUrl string
+@secure()
+param entraClientSecret string = ''
 
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: name
@@ -32,6 +34,12 @@ resource dbUrl 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   parent: kv
   name: 'finflow-database-url'
   properties: { value: databaseUrl }
+}
+
+resource entra 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(entraClientSecret)) {
+  parent: kv
+  name: 'finflow-entra-client-secret'
+  properties: { value: entraClientSecret }
 }
 
 output name string = kv.name

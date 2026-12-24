@@ -1,4 +1,4 @@
-# FinFlow AI — local development stack (all data synthetic; no paid cloud services required)
+# FinFlow AI — local development stack (no paid cloud services required)
 name: finflow-ai
 
 services:
@@ -28,6 +28,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (cp .env.example .env)}
       ENVIRONMENT: local
       FINFLOW_PROFILE: local
+      AUTH_MODE: ${AUTH_MODE:-local}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
+      ENTRA_REDIRECT_URI: ${ENTRA_REDIRECT_URI:-}
+      DUAL_CONTROL_DISPOSITIONS: ${DUAL_CONTROL_DISPOSITIONS-CONFIRMED_SUSPICIOUS}
+      APPROVAL_EXPIRY_HOURS: ${APPROVAL_EXPIRY_HOURS:-24}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
@@ -38,7 +45,7 @@ services:
       LOCAL_BLOB_DIR: /data/blobstore
       CORRELATION_WINDOW_MINUTES: ${CORRELATION_WINDOW_MINUTES:-10}
       CORS_ORIGINS: http://localhost:${FRONTEND_HOST_PORT:-8080},http://localhost:5173
-      SEED_ON_START: ${SEED_ON_START:-true}
+      SEED_ON_START: ${SEED_ON_START:-false}
     ports:
       - "127.0.0.1:${BACKEND_HOST_PORT:-8010}:8000"
     volumes:
@@ -58,7 +65,7 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: /api/v1
-        VITE_DEMO_MODE: "true"
+        VITE_DEMO_MODE: ${SEED_ON_START:-false}  # lists the demo accounts on the sign-in page
     environment:
       BACKEND_URL: http://backend:8000
     ports:

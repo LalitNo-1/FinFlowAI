@@ -1,6 +1,7 @@
 """API-level acceptance tests: RBAC, policy gateway via API, disposition verification, traceability."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
@@ -107,12 +108,16 @@ async def test_s4_no_adverse_action_endpoint_or_connector_exists(client: httpx.A
 
 
 # ---------------------------------------------------------------- Scenario 6
-async def test_s6_disposition_updates_and_verifies(client: httpx.AsyncClient, analyst: dict[str, str]) -> None:
+async def test_s6_disposition_updates_and_verifies(client: httpx.AsyncClient, analyst: dict[str, str], supervisor: dict[str, str],
+                                                   auditor: dict[str, str]) -> None:
     data = await replay(client, analyst)
     case = await case_for(client, analyst, data["account_token"])
     assert case["status"] == "AWAITING_APPROVAL" and case["alert_count"] == 3
     r = await client.post(f"{API}/cases/{case['id']}/disposition",
                           json={"disposition": "CONFIRMED_SUSPICIOUS", "note": "Customer did not recognise the purchases."}, headers=analyst)
+    assert r.status_code == 200 and r.json()["pending_approval"], r.text
+    r = await client.post(f"{API}/cases/{case['id']}/disposition/approvals/{r.json()['approval_id']}", json={"decision": "approve"},
+                          headers=supervisor)
     assert r.status_code == 200, r.text
     res = r.json()
     assert res["verified"] is True and res["status"] == "VERIFIED"
@@ -120,7 +125,9 @@ async def test_s6_disposition_updates_and_verifies(client: httpx.AsyncClient, an
     detail = (await client.get(f"{API}/cases/{case['id']}", headers=analyst)).json()
     assert detail["disposition"] == "CONFIRMED_SUSPICIOUS" and detail["verification_status"] == "PASSED"
     assert [h["status"] for h in detail["status_history"]][-2:] == ["EXECUTING", "VERIFIED"]
-    audit = (await client.get(f"{API}/cases/{case['id']}/audit", headers=analyst)).json()
+    # The case audit trail needs VIEW_AUDIT: analysts are refused, auditors can read it.
+    assert (await client.get(f"{API}/cases/{case['id']}/audit", headers=analyst)).status_code == 403
+    audit = (await client.get(f"{API}/cases/{case['id']}/audit", headers=auditor)).json()
     acts = [a["action"] for a in audit]
     assert "DISPOSITION_RECORDED" in acts and "CASE_UPDATE_VERIFIED" in acts
 
@@ -261,7 +268,7 @@ async def test_manual_case_and_reconcile_and_export(client: httpx.AsyncClient, s
     rec = (await client.post(f"{API}/cases/{cid}/reconcile", headers=supervisor)).json()
     assert rec["authoritative_status"] == "AWAITING_APPROVAL"
     ex = await client.post(f"{API}/cases/{cid}/export", headers=supervisor)
-    assert ex.status_code == 200 and "evidence-packet.json" in ex.json()["location"]
+    assert ex.status_code == 200 and re.fullmatch(r"cases/CASE-[\w-]+/evidence-packet-\d{8}T\d{6}Z-[0-9a-f]{8}\.json", ex.json()["location"])
 
 
 # ---------------------------------------------------------------- Acceptance gate: traceability

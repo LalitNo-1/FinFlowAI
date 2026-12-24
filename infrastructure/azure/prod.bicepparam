@@ -9,6 +9,10 @@ param backendImage = 'finflow-backend:${readEnvironmentVariable('FINFLOW_IMAGE_T
 param frontendImage = 'finflow-frontend:${readEnvironmentVariable('FINFLOW_IMAGE_TAG')}'
 param postgresAdminPassword = readEnvironmentVariable('FINFLOW_PG_PASSWORD')
 param jwtSecret = readEnvironmentVariable('FINFLOW_JWT_SECRET')
+// Production requires organisation sign-in: deployment stops here if these are not set.
+param entraTenantId = readEnvironmentVariable('FINFLOW_ENTRA_TENANT_ID')
+param entraClientId = readEnvironmentVariable('FINFLOW_ENTRA_CLIENT_ID')
+param entraClientSecret = readEnvironmentVariable('FINFLOW_ENTRA_CLIENT_SECRET')
 param llmProvider = 'azure_openai'
 param azureOpenAiEndpoint = readEnvironmentVariable('AZURE_OPENAI_ENDPOINT', '')
 param azureOpenAiDeployment = readEnvironmentVariable('AZURE_OPENAI_DEPLOYMENT', '')

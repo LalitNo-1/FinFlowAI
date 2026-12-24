@@ -42,6 +42,16 @@ param postgresAdminPassword string
 @description('JWT signing secret (stored in Key Vault).')
 param jwtSecret string
 
+@description('Entra ID directory (tenant) ID. With entraClientId and entraClientSecret, sign-in uses Entra ID only; empty keeps local accounts.')
+param entraTenantId string = ''
+
+@description('Entra ID application (client) ID of the FinFlow console registration.')
+param entraClientId string = ''
+
+@secure()
+@description('Client secret of that registration (stored in Key Vault).')
+param entraClientSecret string = ''
+
 @allowed(['mock', 'azure_openai'])
 param llmProvider string = 'mock'
 
@@ -141,6 +151,7 @@ module keyVault 'modules/keyvault.bicep' = {
     tags: tags
     purgeProtection: environmentName == 'prod'
     jwtSecret: jwtSecret
+    entraClientSecret: entraClientSecret
     databaseUrl: 'postgresql+asyncpg://${postgresAdminLogin}:${uriComponent(postgresAdminPassword)}@${postgres.outputs.fqdn}:5432/${postgres.outputs.databaseName}?ssl=require'
   }
 }
@@ -182,6 +193,8 @@ module apps 'modules/containerapps.bicep' = if (deployApps) {
     azureOpenAiEndpoint: azureOpenAiEndpoint
     azureOpenAiDeployment: azureOpenAiDeployment
     seedDemoData: seedDemoData
+    entraTenantId: entraTenantId
+    entraClientId: entraClientId
   }
 }
 

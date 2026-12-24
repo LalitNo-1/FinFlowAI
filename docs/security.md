@@ -63,9 +63,15 @@ already refuses. Denials return 403 and are audited as `ACCESS_DENIED`.
 | view dashboard / alerts / cases / agents / connectors | ✓ | ✓ | ✓ | ✓ |
 | ingest & replay alerts, investigate, create case | ✓ | ✓ | | ✓ |
 | record disposition, re-investigate | own (assigned) cases | ✓ (override) | | ✓ |
+| approve a second-person decision, manage risk policy | | ✓ | | ✓ |
+| issue feed credentials | | | | ✓ |
 | assign case, reconcile | | ✓ | | ✓ |
-| audit center | | ✓ | ✓ | ✓ |
+| audit center, case audit trail | | ✓ | ✓ | ✓ |
+| export evidence packet | | ✓ | | ✓ |
 | kill switch, queue pause, connector fault injection | | ✓ | | ✓ |
+
+Nobody approves their own work, whatever their role: a decision needs a different approver, and a policy draft a
+different publisher. Simultaneous approvals cannot both succeed.
 
 Object-level rules on top of permissions (`case_service.authorize_case_operation`, denials audited as
 `CASE_OPERATION_DENIED`):
@@ -87,10 +93,21 @@ Authentication is JWT (HS256) with bcrypt-hashed passwords. Tokens carry and req
 `iss = finflow-ai` and `aud = finflow-ai-console`. The service refuses to start with a default or short
 (< 32 chars) `JWT_SECRET` outside `ENVIRONMENT=local`, or with `FINFLOW_PROFILE=azure`; compose requires
 `JWT_SECRET` to be set. Sign-in locks an account for 15 minutes after 5 failures in 15 minutes (429 with
-`Retry-After`); unknown e-mails take the same bcrypt time. nginx also rate-limits `/auth/login` per client.
+`Retry-After`); the counters live in the `login_attempts` table (keyed by a hash of the e-mail), so the limit
+holds across every API replica. Unknown e-mails take the same bcrypt time. Invalid, expired or revoked-user
+tokens are audited as `AUTHENTICATION_REJECTED` (reason and endpoint only, never the token); requests with no
+token are not, to keep probes out of the audit log. nginx also rate-limits `/auth/login` per client.
 `/auth/users` shows other users' e-mail addresses only to roles that can assign cases. Demo accounts exist
-only in the synthetic seed. In production, replace demo login with Entra ID (OIDC) — the permission
-model is independent of the identity provider.
+only in the synthetic seed.
+
+**Organisation sign-in** (`AUTH_MODE=entra`) turns password login off. It uses authorization code + PKCE, checks state,
+nonce, signature, issuer, audience and directory, and hands the browser a single-use code tied to an HttpOnly cookie, so
+no token appears in a URL. Accounts are linked by directory object id, never by e-mail alone, and roles come from
+FinFlow. The FinFlow session token then lasts until it expires. Add people with
+`python -m app.manage_users add|link|deactivate --email …`. This has been tested against a simulated Microsoft
+endpoint, **not yet a live directory**; multi-factor rules are set in Entra.
+
+**Feed credentials** are stored hashed, shown once and revocable; they can only send transactions.
 
 ## 4. Data handling
 
@@ -101,6 +118,8 @@ model is independent of the identity provider.
   sensitive keys (password, token, secret, authorization, …).
 * **Errors shown in the UI** (agent executions, case history, audit) store the exception type and an error
   id only; the full (redacted) message goes to server logs.
+* **Dead-letter replays** are audited before (`DEAD_LETTERS_REPLAY_REQUESTED`) and after
+  (`DEAD_LETTERS_REPLAYED`, with the outcome of each event).
 * **Unauthenticated surface** — `/health` returns status only; OpenAPI docs are local-only; evidence
   exports return the blob key, not a file path or storage URL.
 * **Secrets** come from the environment only; in Azure from Key Vault via managed identity. No keys in

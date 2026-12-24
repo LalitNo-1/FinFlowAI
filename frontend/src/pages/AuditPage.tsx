@@ -14,7 +14,7 @@ import { ResultBadge } from "@/components/status";
 import { dateTime } from "@/lib/utils";
 import type { AuditEntry } from "@/types/api";
 
-const ActorIcon = ({ t }: { t: string }) => (t === "AGENT" ? <Bot className="h-3.5 w-3.5 text-violet-600" /> : t === "USER" ? <User className="h-3.5 w-3.5 text-brand-600" /> : <Cpu className="h-3.5 w-3.5 text-ink-faint" />);
+const ActorIcon = ({ t }: { t: string }) => (t === "AGENT" ? <Bot className="h-3.5 w-3.5 text-steel-600" /> : t === "USER" ? <User className="h-3.5 w-3.5 text-brand-700" /> : <Cpu className="h-3.5 w-3.5 text-ink-faint" />);
 
 export default function AuditPage() {
   const [q, setQ] = useState("");

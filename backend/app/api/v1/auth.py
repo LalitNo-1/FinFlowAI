@@ -1,11 +1,18 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+import hmac
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, Query, Response
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser, Unauthorized
+from app.core import entra
 from app.core.config import get_settings
-from app.core.errors import TooManyRequests
+from app.core.errors import NotFoundError, TooManyRequests
 from app.core.login_throttle import login_throttle
 from app.core.security import ROLE_PERMISSIONS, Permission, Role, create_access_token, has_permission, verify_password
 from app.models import User
@@ -26,24 +33,103 @@ def _perms(role: str) -> list[str]:
 
 @router.post("/login", response_model=TokenResponse, summary="Demo login (JWT)")
 async def login(body: LoginRequest, db: DB) -> TokenResponse:
+    if get_settings().auth_mode != "local":
+        raise Unauthorized("Password sign-in is disabled. Use your organisation account.")
     email = body.email.lower()
-    wait = login_throttle.retry_after(email)
+    wait = await login_throttle.retry_after(db, email)
     if wait:
         raise TooManyRequests("Too many failed sign-in attempts. Try again later.", details={"retry_after_seconds": wait})
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     password_ok = verify_password(body.password, user.hashed_password if user else _DUMMY_HASH)
     if user is None or not user.is_active or not password_ok:
-        login_throttle.failure(email)
+        await login_throttle.failure(db, email)
         await record_audit(db, actor=Actor(ActorType.USER, "anonymous"), action="LOGIN_FAILED", entity_type="user",
                            entity_id=body.email.lower(), result=AuditResult.REJECTED)
         await db.commit()
         raise Unauthorized("Invalid email or password")
-    login_throttle.success(email)
+    await login_throttle.success(db, email)
+    return await _issue(db, user, "password")
+
+
+async def _issue(db: DB, user: User, method: str) -> TokenResponse:
     token = create_access_token(str(user.id), user.role)
-    await record_audit(db, actor=Actor.user(user), action="LOGIN", entity_type="user", entity_id=user.id)
+    await record_audit(db, actor=Actor.user(user), action="LOGIN", entity_type="user", entity_id=user.id, detail={"method": method})
     await db.commit()
     return TokenResponse(access_token=token, expires_in=get_settings().jwt_expires_minutes * 60,
                          user=UserOut.model_validate(user), permissions=_perms(user.role))
+
+
+# ---------------------------------------------------------------- Microsoft Entra ID sign-in
+SSO_COOKIE = "finflow_sso"
+SSO_COOKIE_PATH = "/api/v1/auth/sso"
+StateCookie = Annotated[str | None, Cookie(alias=SSO_COOKIE)]
+
+
+class SsoExchangeRequest(BaseModel):
+    code: str = Field(min_length=20, max_length=128)
+
+
+def _require_entra() -> None:
+    if get_settings().auth_mode != "entra":
+        raise NotFoundError("single sign-on is not enabled")
+
+
+@router.get("/config", summary="Which sign-in method this deployment uses (public)")
+async def auth_config() -> dict[str, str]:
+    return {"mode": get_settings().auth_mode}
+
+
+@router.get("/sso/start", summary="Begin Microsoft Entra ID sign-in", response_class=RedirectResponse, status_code=302)
+async def sso_start(db: DB) -> RedirectResponse:
+    _require_entra()
+    url, state = await entra.start(db)
+    resp = RedirectResponse(url, status_code=302)
+    # Lax: the cookie must survive the top-level redirect back from Microsoft, but is not sent on cross-site requests.
+    resp.set_cookie(SSO_COOKIE, state, max_age=entra.SIGN_IN_MINUTES * 60, path=SSO_COOKIE_PATH, httponly=True, samesite="lax",
+                    secure=str(get_settings().entra_redirect_uri).startswith("https"))
+    return resp
+
+
+@router.get("/sso/callback", summary="Entra ID redirect target", response_class=RedirectResponse, status_code=302)
+async def sso_callback(db: DB, cookie: StateCookie = None, state: Annotated[str | None, Query(max_length=128)] = None,
+                       code: Annotated[str | None, Query(max_length=8000)] = None) -> RedirectResponse:
+    _require_entra()
+    reason = "failed"
+    try:
+        # The browser that finishes the sign-in must be the one that started it.
+        if not state or not code or not cookie or not hmac.compare_digest(state.encode(), cookie.encode()):
+            raise entra.SignInFailed("state mismatch or sign-in cancelled")
+        attempt = await entra.consume(db, state)
+        directory_id, object_id = await entra.exchange_code(code, attempt)
+        user = await entra.linked_user(db, directory_id, object_id)
+        if user is None:
+            reason = "not_linked"
+            raise entra.SignInFailed("no active FinFlow account is linked to this identity")
+        # The access token never travels in a URL: the page swaps this short-lived single-use code for it.
+        handoff = secrets.token_urlsafe(32)
+        await entra.set_handoff(db, state, user, handoff)
+        return RedirectResponse(f"/login#sso={handoff}", status_code=302)
+    except entra.SignInFailed as exc:
+        await db.rollback()
+        await record_audit(db, actor=Actor(ActorType.USER, "anonymous"), action="LOGIN_FAILED", entity_type="user",
+                           result=AuditResult.REJECTED, detail={"method": "entra", "reason": str(exc)[:200]})
+        await db.commit()
+        resp = RedirectResponse(f"/login#sso_error={reason}", status_code=302)
+        resp.delete_cookie(SSO_COOKIE, path=SSO_COOKIE_PATH)
+        return resp
+
+
+@router.post("/sso/exchange", response_model=TokenResponse, summary="Swap the single-use sign-in code for a session token")
+async def sso_exchange(body: SsoExchangeRequest, db: DB, response: Response, cookie: StateCookie = None) -> TokenResponse:
+    _require_entra()
+    user = await entra.redeem_handoff(db, cookie, body.code)
+    if user is None:
+        await record_audit(db, actor=Actor(ActorType.USER, "anonymous"), action="LOGIN_FAILED", entity_type="user",
+                           result=AuditResult.REJECTED, detail={"method": "entra", "reason": "invalid or expired sign-in code"})
+        await db.commit()
+        raise Unauthorized("Sign-in expired. Start again.")
+    response.delete_cookie(SSO_COOKIE, path=SSO_COOKIE_PATH)
+    return await _issue(db, user, "entra")
 
 
 @router.get("/me", response_model=MeResponse)

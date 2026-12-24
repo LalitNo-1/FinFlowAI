@@ -15,16 +15,16 @@ export function CaseStatusBadge({ status }: { status: string }) {
 const RISK_TONE: Record<string, Tone> = { LOW: "neutral", MEDIUM: "amber", HIGH: "orange", CRITICAL: "red" };
 export function RiskBadge({ level }: { level: string | null }) {
   if (!level) return <span className="text-ink-faint">—</span>;
-  return <Badge tone={RISK_TONE[level] ?? "neutral"}>{level}</Badge>;
+  return <Badge tone={RISK_TONE[level] ?? "neutral"}>{humanize(level)}</Badge>;
 }
 
 export function RiskScore({ score, level }: { score: number | null; level: string | null }) {
   if (score === null) return <span className="text-ink-faint">—</span>;
-  const color = { LOW: "bg-slate-400", MEDIUM: "bg-amber-500", HIGH: "bg-orange-500", CRITICAL: "bg-red-600" }[level ?? "LOW"] ?? "bg-slate-400";
+  const color = { LOW: "bg-ink-faint", MEDIUM: "bg-amber-500", HIGH: "bg-orange-500", CRITICAL: "bg-red-600" }[level ?? "LOW"] ?? "bg-ink-faint";
   return (
     <div className="flex items-center gap-2">
       <span className="w-7 text-right font-semibold tabular">{score}</span>
-      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-sunken"><div className={cn("h-full rounded-full", color)} style={{ width: `${score}%` }} /></div>
+      <div className="h-1.5 w-16 overflow-hidden bg-surface-sunken"><div className={cn("h-full", color)} style={{ width: `${score}%` }} /></div>
     </div>
   );
 }
@@ -55,7 +55,7 @@ export function ResultBadge({ result }: { result: string }) {
 
 const CONN_DOT: Record<string, string> = { HEALTHY: "bg-emerald-500", DEGRADED: "bg-amber-500", DOWN: "bg-red-600" };
 export function HealthDot({ status, className }: { status: string; className?: string }) {
-  return <span className={cn("inline-block h-2 w-2 rounded-full", CONN_DOT[status] ?? "bg-slate-400", className)} />;
+  return <span className={cn("inline-block h-2 w-2 rounded-full", CONN_DOT[status] ?? "bg-ink-faint", className)} />;
 }
 
 const DISP_TONE: Record<string, Tone> = { CONFIRMED_SUSPICIOUS: "red", FALSE_POSITIVE: "green", NEEDS_FURTHER_INVESTIGATION: "amber", ESCALATED: "orange" };
@@ -66,7 +66,7 @@ export function DispositionBadge({ value }: { value: string | null }) {
 
 export function SourceChip({ system, record }: { system: string; record?: string | null }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-2xs text-ink-muted" title={`Source: ${system}${record ? ` / ${record}` : ""}`}>
+    <span className="inline-flex max-w-full items-center gap-1 font-mono text-2xs text-ink-muted" title={`Source: ${system}${record ? ` / ${record}` : ""}`}>
       <Database className="h-3 w-3 shrink-0" />
       <span className="truncate">{system}{record ? ` · ${record}` : ""}</span>
     </span>
@@ -77,8 +77,8 @@ export function CompletenessBar({ value, complete }: { value: string | number; c
   const n = Math.round(Number(value) * 100);
   return (
     <div className="flex items-center gap-2">
-      <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-sunken">
-        <div className={cn("h-full rounded-full", complete || n === 100 ? "bg-emerald-500" : n >= 70 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${n}%` }} />
+      <div className="h-1.5 w-14 overflow-hidden bg-surface-sunken">
+        <div className={cn("h-full", complete || n === 100 ? "bg-emerald-500" : n >= 70 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${n}%` }} />
       </div>
       <span className="text-xs tabular text-ink-muted">{n}%</span>
     </div>

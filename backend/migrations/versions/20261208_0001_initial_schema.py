@@ -4,12 +4,14 @@ Revision ID: 0001
 Revises: 
 Create Date: 2026-12-08 20:02:08.938782
 """
-from typing import Sequence, Union
+from collections.abc import Sequence
+from typing import Union
 
-from alembic import op
 import sqlalchemy as sa
-import app.database.base
+from alembic import op
 from sqlalchemy.dialects import postgresql
+
+import app.database.base
 
 revision: str = '0001'
 down_revision: Union[str, None] = None

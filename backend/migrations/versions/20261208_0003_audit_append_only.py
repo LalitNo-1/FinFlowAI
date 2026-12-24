@@ -7,7 +7,8 @@ Revision ID: 0003
 Revises: 0002
 Create Date: 2026-12-08 23:30:00
 """
-from typing import Sequence, Union
+from collections.abc import Sequence
+from typing import Union
 
 from alembic import op
 

@@ -24,7 +24,7 @@ export interface CaseItem {
   id: string; case_ref: string; status: CaseStatus; priority: RiskLevel; risk_score: number | null; risk_level: RiskLevel | null;
   account_token: string; total_amount: string; currency: string; primary_transaction_ref: string | null;
   evidence_completeness: string; is_evidence_complete: boolean; assigned_to_id: string | null; assignee_name: string | null;
-  alert_count: number; disposition: Disposition | null; verification_status: string | null; is_historical: boolean;
+  alert_count: number; disposition: Disposition | null; verification_status: string | null; is_historical: boolean; pending_approval: boolean;
   created_at: string; updated_at: string;
 }
 
@@ -71,7 +71,7 @@ export interface StatusHistoryEntry { status: CaseStatus; at: string; by: string
 
 export interface CaseDetail extends CaseItem {
   idempotency_key: string; correlation_id: string; correlation_key: string; summary: string | null; missing_evidence: string[];
-  disposition_note: string | null; disposition_by_name: string | null; disposition_at: string | null; policy_version: string | null;
+  disposition_note: string | null; disposition_by_name: string | null; disposition_at: string | null; disposition_approved_by_name: string | null; pending_disposition: PendingDisposition | null; policy_version: string | null;
   verification_detail: { checks?: { name: string; passed: boolean; expected: unknown; actual: unknown }[]; verified_at?: string; operation?: string } | null;
   status_history: StatusHistoryEntry[]; window_start: string | null; window_end: string | null; version: number;
   investigation_started_at: string | null; investigation_completed_at: string | null; alerts: Alert[]; evidence: Evidence[];
@@ -81,9 +81,14 @@ export interface CaseDetail extends CaseItem {
   approvals: Approval[]; executions: Execution[];
 }
 
+export interface PendingDisposition {
+  approval_id: string; disposition: Disposition; note: string | null; proposed_by_id: string; proposed_by: string; proposed_at: string; expires_at: string;
+}
+
 export interface OperationResult {
   case_id: string; case_ref: string; status: CaseStatus; verified: boolean;
   checks: { name: string; passed: boolean; expected: unknown; actual: unknown }[]; reconciled: boolean; attempts: number; idempotent_replay: boolean;
+  pending_approval: boolean; approval_id: string | null;
 }
 
 export interface Overview {
@@ -116,10 +121,25 @@ export interface Controls {
   controls: Record<string, { enabled: boolean; reason: string | null; updated_by: string | null; updated_at: string | null }>;
   queue_depth: number; processed: number | null; failed: number | null;
 }
-export interface Health { environment: string; llm_provider: string; queue_backend: string; checkpointer: string; policy_version: string }
+export interface Health { environment: string; llm_provider: string; queue_backend: string; checkpointer: string; policy_version: string; risk_policy_version: string }
 export interface ApiErrorBody { error: { code: string; message: string; details?: Record<string, unknown> } }
 
 export interface DeadLetter {
   id: string; event_id: string | null; reason: string; errors: { loc?: string; msg: string }[]; replayed: boolean;
   source: string | null; event_type: string | null; created_at: string;
 }
+
+export interface RiskParameters {
+  currency: string; velocity_window_minutes: number | string; velocity_min_count: number | string; new_device_hours: number | string;
+  amount_multiplier: number | string; amount_floor: number | string; shared_device_accounts: number | string; min_history: number | string;
+  alert_threshold: number | string; medium_from: number | string; high_from: number | string; critical_from: number | string;
+  high_risk_mccs: Record<string, string>; weights: Record<string, number>; alert_points: Record<string, number>;
+}
+export interface PolicyReference {
+  title: string; clause: string | null; url: string | null; summary: string | null; applies_to: string[]; compliance_reviewed: boolean;
+}
+export interface RiskPolicyVersion {
+  id: string | null; version: string; status: "DRAFT" | "PUBLISHED" | "RETIRED" | "DISCARDED"; parameters: RiskParameters; references: PolicyReference[];
+  change_note: string | null; author_id: string | null; author: string | null; published_by: string | null; published_at: string | null;
+}
+export interface FeedClient { id: string; name: string; is_active: boolean; created_at: string; last_used_at: string | null; revoked_at: string | null }

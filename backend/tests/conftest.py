@@ -17,6 +17,7 @@ os.environ["PROCESS_INLINE"] = "true"
 os.environ["LLM_PROVIDER"] = "mock"
 os.environ["RETRY_BACKOFF_SECONDS"] = "0"
 os.environ["LOG_LEVEL"] = "WARNING"
+os.environ["SEED_ON_START"] = "true"  # tests use the synthetic scenarios
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./.pytest-placeholder.db")
 
 import httpx  # noqa: E402
@@ -48,17 +49,14 @@ async def sf(tmp_path: Any) -> AsyncIterator[Any]:
     checkpoint._saver = None  # fresh in-memory checkpointer per test
     runner._graph_cache.clear()
     graph.FAULTS.clear()
-    from app.core.login_throttle import login_throttle
-
-    login_throttle.reset()
     set_llm_provider(None)
     window = settings.correlation_window_minutes
+    backoff = settings.retry_backoff_seconds
+    settings.retry_backoff_seconds = 0.01  # keep fault-injection tests fast
     yield factory
     settings.correlation_window_minutes = window
+    settings.retry_backoff_seconds = backoff
     graph.FAULTS.clear()
-    from app.core.login_throttle import login_throttle
-
-    login_throttle.reset()
     set_llm_provider(None)
     await db_session.dispose_engine()
 

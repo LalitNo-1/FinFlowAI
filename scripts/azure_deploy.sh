@@ -32,6 +32,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PARAMS="$ROOT/infrastructure/azure/$ENV.bicepparam"
 TEMPLATE="$ROOT/infrastructure/bicep/main.bicep"
 [[ -f "$PARAMS" ]] || { echo "no parameter file $PARAMS" >&2; exit 2; }
+if [[ "$ENV" == prod ]]; then
+  # An unset GitHub variable arrives as an empty string, which would silently deploy local password sign-in.
+  for v in FINFLOW_ENTRA_TENANT_ID FINFLOW_ENTRA_CLIENT_ID FINFLOW_ENTRA_CLIENT_SECRET; do
+    [[ -n "${!v:-}" ]] || { echo "$v is required for prod (organisation sign-in)" >&2; exit 2; }
+  done
+fi
 export FINFLOW_IMAGE_TAG="$TAG"
 export FINFLOW_DEPLOY_APPS=$([[ $APPS -eq 1 ]] && echo true || echo false)
 

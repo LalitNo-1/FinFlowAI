@@ -1,14 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { FileSearch, GitMerge, Info, Lock, ShieldCheck } from "lucide-react";
+import { api } from "@/services/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { Logo } from "@/layouts/AppLayout";
 
-// Demo accounts are only shown in local/demo builds (VITE_DEMO_MODE=true or the Vite dev server), never in
+// Demo accounts are only shown in local/demo builds (VITE_DEMO_MODE=true), never in
 // a production bundle.
-const DEMO_MODE = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === "true";
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 const DEMO_PASSWORD = DEMO_MODE ? "FinFlow!Demo1" : "";
 const DEMO_USERS = [
   { email: "analyst@finflow.demo", name: "Avery Analyst", role: "Analyst", desc: "Investigate, record dispositions" },
@@ -18,7 +18,10 @@ const DEMO_USERS = [
 ];
 
 export default function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, loginWithSsoCode } = useAuth();
+  const config = useQuery({ queryKey: ["authConfig"], queryFn: api.authConfig, staleTime: Infinity, retry: 1 });
+  const sso = config.data?.mode === "entra";
+  const demo = DEMO_MODE && !sso;
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string } };
   const [email, setEmail] = useState(DEMO_MODE ? "analyst@finflow.demo" : "");
@@ -26,6 +29,24 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Back from Microsoft: the address carries a one-minute, single-use code (or a reason), never the session token.
+  const handled = useRef(false);
+  useEffect(() => {
+    if (handled.current) return;
+    const frag = new URLSearchParams(window.location.hash.slice(1));
+    const code = frag.get("sso");
+    const problem = frag.get("sso_error");
+    if (!code && !problem) return;
+    handled.current = true;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    if (problem) {
+      setError(problem === "not_linked" ? "Your organisation account is not set up in FinFlow. Ask an administrator to add you." : "Sign-in did not complete. Try again.");
+      return;
+    }
+    setBusy(true);
+    loginWithSsoCode(code!).catch((e) => setError(e instanceof Error ? e.message : "Sign-in failed")).finally(() => setBusy(false));
+  }, [loginWithSsoCode]);
 
   if (user) return <Navigate to={loc.state?.from ?? "/"} replace />;
 
@@ -44,55 +65,43 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-full">
-      <div className="hidden w-[46%] flex-col justify-between bg-navy-900 p-10 lg:flex">
-        <Logo />
-        <div className="max-w-md">
-          <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white">From suspicious alert to evidence-complete investigation.</h1>
-          <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            FinFlow AI correlates risk alerts, gathers source-linked evidence and explains risk signals, so analysts spend their time deciding, not searching.
-          </p>
-          <ul className="mt-8 space-y-4 text-sm text-slate-200">
-            {[
-              [GitMerge, "Deterministic alert correlation and deduplication"],
-              [FileSearch, "Every fact linked to its source system"],
-              [ShieldCheck, "Policy gateway blocks adverse financial actions"],
-              [Lock, "Verified writes, idempotency and a complete audit trail"],
-            ].map(([Icon, text], i) => {
-              const I = Icon as typeof GitMerge;
-              return <li key={i} className="flex items-center gap-3"><span className="rounded-md bg-navy-700 p-1.5"><I className="h-4 w-4 text-brand-200" /></span>{text as string}</li>;
-            })}
-          </ul>
-        </div>
-        <p className="text-2xs text-slate-500">Investigation-assistance only. Human analysts retain final decision authority.</p>
-      </div>
-
-      <div className="flex flex-1 items-center justify-center bg-surface-muted p-6">
+    <div className="flex min-h-full flex-col-reverse justify-end lg:flex-row lg:justify-start">
+      <div className="flex w-full items-center p-6 sm:p-12 lg:w-[480px] lg:shrink-0">
         <div className="w-full max-w-sm">
-          <div className="mb-6 lg:hidden"><Logo light={false} /></div>
-          <h2 className="text-xl font-semibold text-ink">Sign in</h2>
-          <p className="mt-1 text-sm text-ink-muted">{DEMO_MODE ? "Use a demo account below." : "Sign in with your FinFlow account."}</p>
+          <h1 className="text-3xl font-semibold text-ink">Sign in</h1>
+          <p className="mt-1 text-sm text-ink-muted">{sso ? "Use your organisation account." : demo ? "Use a demo account below." : "Sign in with your FinFlow account."}</p>
           {expired && <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">Your session expired. Sign in again to continue.</div>}
-          <form onSubmit={submit} className="mt-6 space-y-4">
+          {sso ? (
+            <div className="mt-6 space-y-4">
+              {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</div>}
+              <Button className="w-full" disabled={busy} onClick={() => window.location.assign(api.ssoStartUrl)}>{busy ? "Signing in…" : "Sign in with Microsoft"}</Button>
+            </div>
+          ) : <form onSubmit={submit} className="mt-6 space-y-4">
             <div><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
             <div><Label htmlFor="password">Password</Label><Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
             {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-            <Button type="submit" variant="navy" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-          </form>
+            <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+          </form>}
 
-          {DEMO_MODE && <div className="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900"><Info className="h-3.5 w-3.5" />Demo authentication · synthetic data</div>
-            <p className="mt-1 text-xs text-amber-900/80">Local demo accounts share the password <code className="rounded bg-white/70 px-1 font-mono">{DEMO_PASSWORD}</code>. Select a role to fill in the form.</p>
-            <div className="mt-2 grid gap-1.5">
+          {demo && <div className="mt-8">
+            <h2 className="text-sm font-semibold text-ink">Demo accounts</h2>
+            <p className="mt-1 text-xs text-ink-muted">Synthetic data only. Pick a role to fill in the form. The password is <code className="font-mono text-ink">{DEMO_PASSWORD}</code></p>
+            <div className="mt-3 divide-y divide-border border-y border-border">
               {DEMO_USERS.map((u) => (
-                <button key={u.email} type="button" onClick={() => { setEmail(u.email); setPassword(DEMO_PASSWORD); }}
-                  className="flex items-center justify-between rounded-md border border-amber-200 bg-white px-2.5 py-1.5 text-left hover:border-brand-500">
-                  <span><span className="block text-xs font-medium text-ink">{u.role} · {u.name}</span><span className="block text-2xs text-ink-muted">{u.desc}</span></span>
-                  <span className="font-mono text-2xs text-ink-faint">{u.email.split("@")[0]}</span>
+                <button key={u.email} type="button" aria-pressed={email === u.email} onClick={() => { setEmail(u.email); setPassword(DEMO_PASSWORD); }}
+                  className="flex w-full items-baseline justify-between gap-4 py-2.5 text-left hover:bg-surface">
+                  <span className="text-sm font-medium text-ink">{u.role}</span><span className="text-xs text-ink-muted">{u.desc}</span>
                 </button>
               ))}
             </div>
           </div>}
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col justify-between bg-brand-600 p-6 text-white sm:p-12">
+        <p className="text-sm font-medium">Fraud investigation console</p>
+        <div className="mt-10">
+          <p className="text-6xl font-extrabold leading-none tracking-tight sm:text-8xl xl:text-9xl" style={{ fontStretch: "125%" }}>FinFlow</p>
+          <p className="mt-6 hidden max-w-md text-lg leading-snug sm:block">Agents gather the evidence and show where each fact came from. You decide what happened.</p>
         </div>
       </div>
     </div>

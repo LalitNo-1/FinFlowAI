@@ -5,28 +5,19 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from app.policies.risk_policy import BUILT_IN_VERSION, RiskParameters
 from app.schemas.agents import EvidenceRecord, RiskIndicator
 
-RULE_SET_VERSION = "rules-2026.12-v1"
-HIGH_RISK_MCCS = {"5732": "Electronics stores", "5734": "Computer software stores", "5944": "Jewelry stores",
-                  "6051": "Crypto / quasi-cash", "4829": "Money transfer"}
-
-VELOCITY_WINDOW = timedelta(minutes=5)
-VELOCITY_MIN_COUNT = 3
-NEW_DEVICE_HOURS = 24
-AMOUNT_MULTIPLIER = Decimal("3")
-AMOUNT_FLOOR = Decimal("200")
-
-WEIGHTS = {"VELOCITY_BURST": 25, "NEW_DEVICE": 20, "AMOUNT_ANOMALY": 20, "HIGH_RISK_MCC": 10,
-           "PRIOR_ALERTS": 10, "GEO_MISMATCH": 10, "CORRELATED_ALERTS": 5}
+RULE_SET_VERSION = BUILT_IN_VERSION
+DEFAULTS = RiskParameters()
 
 
-def risk_level_for(score: int) -> str:
-    if score >= 85:
+def risk_level_for(score: int, p: RiskParameters = DEFAULTS) -> str:
+    if score >= p.critical_from:
         return "CRITICAL"
-    if score >= 60:
+    if score >= p.high_from:
         return "HIGH"
-    if score >= 30:
+    if score >= p.medium_from:
         return "MEDIUM"
     return "LOW"
 
@@ -37,13 +28,21 @@ def priority_for(level: str, complete: bool) -> str:
 
 def _ind(code: str, name: str, triggered: bool, threshold: str, observed: str | None, explanation: str,
          refs: list[str], available: bool = True) -> RiskIndicator:
-    w = WEIGHTS[code]
-    return RiskIndicator(code=code, name=name, triggered=triggered and available, weight=w,
-                         score_contribution=w if (triggered and available) else 0, threshold=threshold,
+    return RiskIndicator(code=code, name=name, triggered=triggered and available, weight=0,
+                         score_contribution=0, threshold=threshold,
                          observed_value=observed, explanation=explanation, evidence_refs=refs, data_available=available)
 
 
-def evaluate_rules(records: list[EvidenceRecord], alert_count: int) -> list[RiskIndicator]:
+def evaluate_rules(records: list[EvidenceRecord], alert_count: int, p: RiskParameters = DEFAULTS) -> list[RiskIndicator]:
+    out = _evaluate(records, alert_count, p)
+    for i in out:
+        i.weight = p.weights[i.code]  # type: ignore[index]
+        i.score_contribution = i.weight if i.triggered else 0
+    return out
+
+
+def _evaluate(records: list[EvidenceRecord], alert_count: int, p: RiskParameters) -> list[RiskIndicator]:
+    window = timedelta(minutes=p.velocity_window_minutes)
     ok = [r for r in records if r.retrieval_status in ("RETRIEVED", "PARTIAL")]
     txns = [r for r in ok if r.evidence_type == "TRANSACTION"]
     merchants = [r for r in ok if r.evidence_type == "MERCHANT"]
@@ -56,33 +55,33 @@ def evaluate_rules(records: list[EvidenceRecord], alert_count: int) -> list[Risk
     times = sorted((datetime.fromisoformat(t.facts["occurred_at"]), t.evidence_ref) for t in txns)
     best: list[tuple[datetime, str]] = []
     for i in range(len(times)):
-        win = [x for x in times[i:] if x[0] - times[i][0] <= VELOCITY_WINDOW]
+        win = [x for x in times[i:] if x[0] - times[i][0] <= window]
         if len(win) > len(best):
             best = win
     span = (best[-1][0] - best[0][0]).total_seconds() / 60 if len(best) > 1 else 0
-    trig = len(best) >= VELOCITY_MIN_COUNT
+    trig = len(best) >= p.velocity_min_count
     out.append(_ind("VELOCITY_BURST", "Multiple payments in a short period", trig,
-                    f">= {VELOCITY_MIN_COUNT} payments within {int(VELOCITY_WINDOW.total_seconds() // 60)} minutes",
+                    f">= {p.velocity_min_count} payments within {p.velocity_window_minutes} minutes",
                     f"{len(best)} payment(s) within {span:.1f} minute(s)" if txns else None,
                     (f"{len(best)} payments on the same tokenized account occurred within {span:.1f} minutes, meeting the velocity threshold."
-                     if trig else f"Only {len(best)} payment(s) fell within any {int(VELOCITY_WINDOW.total_seconds() // 60)}-minute window."),
+                     if trig else f"Only {len(best)} payment(s) fell within any {p.velocity_window_minutes}-minute window."),
                     [r for _, r in best] if trig else [t.evidence_ref for t in txns], available=bool(txns)))
 
     # 2. New device — two separate conditions, each only when its data exists:
-    #    (a) the device was first seen < NEW_DEVICE_HOURS before the first payment (device intel), or
+    #    (a) the device was first seen < p.new_device_hours before the first payment (device intel), or
     #    (b) the device does not appear in the account's 90-day history (only if history was actually RETRIEVED;
     #        a failed/empty history must not make every device look new).
     hist_ok = history is not None and history.retrieval_status == "RETRIEVED"
     known = set(history.facts.get("known_device_refs") or []) if hist_ok else set()
     young = [d for d in devices if not d.facts.get("is_trusted")
              and d.facts.get("device_age_hours_at_first_txn") is not None
-             and d.facts["device_age_hours_at_first_txn"] < NEW_DEVICE_HOURS]
+             and d.facts["device_age_hours_at_first_txn"] < p.new_device_hours]
     unseen = [d for d in devices if not d.facts.get("is_trusted") and hist_ok and d.facts.get("device_ref") not in known]
     new_devs = list({d.evidence_ref: d for d in [*young, *unseen]}.values())
     reasons = []
     if young:
         reasons.append("Device " + ", ".join(f"{d.facts['device_ref']} ({d.facts['device_age_hours_at_first_txn']}h old)" for d in young)
-                       + f" was first observed less than {NEW_DEVICE_HOURS} hours before these payments")
+                       + f" was first observed less than {p.new_device_hours} hours before these payments")
     if unseen:
         reasons.append("Device " + ", ".join(d.facts["device_ref"] for d in unseen) + " does not appear in the account's 90-day history")
     if new_devs:
@@ -92,7 +91,7 @@ def evaluate_rules(records: list[EvidenceRecord], alert_count: int) -> list[Risk
     else:
         expl = "All observed devices are established for this account."
     out.append(_ind("NEW_DEVICE", "New or untrusted device", bool(new_devs),
-                    f"device first seen < {NEW_DEVICE_HOURS}h before payment, or not in 90-day history, and not trusted",
+                    f"device first seen < {p.new_device_hours}h before payment, or not in 90-day history, and not trusted",
                     ", ".join(f"{d.facts['device_ref']} ({d.facts.get('device_age_hours_at_first_txn')}h old)" for d in (new_devs or devices)) or None,
                     expl,
                     [d.evidence_ref for d in (new_devs or devices)] + ([history.evidence_ref] if hist_ok and (unseen or not new_devs) else []),
@@ -102,21 +101,21 @@ def evaluate_rules(records: list[EvidenceRecord], alert_count: int) -> list[Risk
     median = Decimal(history.facts["median_amount"]) if history and history.facts.get("median_amount") else None
     max_txn = max((Decimal(t.facts["amount"]) for t in txns), default=None)
     avail = median is not None and max_txn is not None
-    trig = bool(avail and max_txn >= AMOUNT_FLOOR and max_txn >= median * AMOUNT_MULTIPLIER)  # type: ignore[operator]
+    trig = bool(avail and max_txn >= p.amount_floor and max_txn >= median * p.amount_multiplier)  # type: ignore[operator]
     out.append(_ind("AMOUNT_ANOMALY", "Unusual transaction amount", trig,
-                    f">= {AMOUNT_MULTIPLIER}x 90-day median and >= {AMOUNT_FLOOR} USD",
+                    f">= {p.amount_multiplier}x 90-day median and >= {p.amount_floor} {p.currency}",
                     f"max {max_txn} vs median {median}" if avail else (f"max {max_txn}; no baseline" if max_txn else None),
-                    (f"The largest payment ({max_txn} USD) is {(max_txn / median):.1f}x the account's 90-day median ({median} USD)." if trig and median
+                    (f"The largest payment ({max_txn} {p.currency}) is {(max_txn / median):.1f}x the account's 90-day median ({median} {p.currency})." if trig and median
                      else ("Payment amounts are within the account's normal range." if avail else
                            "No spending baseline is available, so amount anomaly could not be evaluated.")),
                     [r for r in ([history.evidence_ref] if history else []) + [t.evidence_ref for t in txns]], available=avail))
 
     # 4. Merchant category
-    risky = [m for m in merchants if m.facts.get("mcc") in HIGH_RISK_MCCS or m.facts.get("risk_tier") == "HIGH"]
+    risky = [m for m in merchants if m.facts.get("mcc") in p.high_risk_mccs or m.facts.get("risk_tier") == "HIGH"]
     out.append(_ind("HIGH_RISK_MCC", "Higher-risk merchant category", bool(risky),
-                    "MCC in " + ", ".join(sorted(HIGH_RISK_MCCS)) + " or merchant risk tier HIGH",
+                    "MCC in " + ", ".join(sorted(p.high_risk_mccs)) + " or merchant risk tier HIGH",
                     ", ".join(f"{m.facts['name']} (MCC {m.facts['mcc']})" for m in merchants) or None,
-                    ("Merchant category " + ", ".join(f"{m.facts['mcc']} ({HIGH_RISK_MCCS.get(m.facts['mcc'], m.facts['category'])})" for m in risky) +
+                    ("Merchant category " + ", ".join(f"{m.facts['mcc']} ({p.high_risk_mccs.get(m.facts['mcc'], m.facts['category'])})" for m in risky) +
                      " is frequently targeted because goods are easily resold." if risky else "Merchant categories are not in the higher-risk list."),
                     [m.evidence_ref for m in (risky or merchants)], available=bool(merchants)))
 
@@ -134,7 +133,7 @@ def evaluate_rules(records: list[EvidenceRecord], alert_count: int) -> list[Risk
     dev_geo = {d.facts["device_ref"]: d.facts.get("geo_country") for d in devices}
     mism = [t for t in txns if t.facts.get("device_ref") in dev_geo and t.facts.get("ip_country")
             and dev_geo[t.facts["device_ref"]] and t.facts["ip_country"] != dev_geo[t.facts["device_ref"]]]
-    geo_avail = any(t.facts.get("device_ref") in dev_geo and t.facts.get("ip_country") for t in txns)
+    geo_avail = any(dev_geo.get(t.facts.get("device_ref")) and t.facts.get("ip_country") for t in txns)
     out.append(_ind("GEO_MISMATCH", "Location mismatch", bool(mism), "payment IP country differs from device country",
                     ", ".join(f"{t.facts['transaction_ref']}: IP {t.facts['ip_country']} vs device {dev_geo[t.facts['device_ref']]}" for t in mism) or None,
                     ("Payment IP geolocation differs from the device's registered country." if mism else "IP and device locations are consistent."),
@@ -144,6 +143,33 @@ def evaluate_rules(records: list[EvidenceRecord], alert_count: int) -> list[Risk
     out.append(_ind("CORRELATED_ALERTS", "Multiple correlated alerts", alert_count >= 2, ">= 2 alerts correlated into this case",
                     f"{alert_count} alert(s)", f"{alert_count} alert(s) were correlated for this account within the configured window.",
                     [t.evidence_ref for t in txns]))
+
+    # 8-10. Facts only the raw transaction feed supplies. They are listed only when a source supplied them, so a case
+    # from a source that never sends them is not shown as having evidence gaps.
+    stated = [t for t in txns if t.facts.get("reported_unauthorized") is not None]
+    if stated:
+        rep = [t for t in stated if t.facts["reported_unauthorized"]]
+        out.append(_ind("CUSTOMER_REPORT", "Customer reported the payment as unauthorised", bool(rep), "any payment reported by the customer",
+                        f"{len(rep)} of {len(txns)} payment(s) reported",
+                        ("The customer reported " + ", ".join(t.facts["transaction_ref"] for t in rep) + " as not authorised. This is a claim "
+                         "to investigate, not a finding." if rep else "The customer has not reported these payments."),
+                        [t.evidence_ref for t in (rep or stated)]))
+    authed = [t for t in txns if t.facts.get("authentication_result")]
+    if authed:
+        failed = [t for t in authed if t.facts["authentication_result"] == "FAILED"]
+        out.append(_ind("AUTH_FAILED", "Failed payment authentication", bool(failed), "any payment with a failed authentication result",
+                        f"{len(failed)} of {len(authed)} failed",
+                        (f"Authentication failed on {len(failed)} payment(s)." if failed else "Authentication passed where a result was supplied."),
+                        [t.evidence_ref for t in (failed or authed)]))
+    counted = [d for d in devices if d.facts.get("accounts_on_device_30d") is not None]
+    if counted:
+        shared = [d for d in counted if d.facts["accounts_on_device_30d"] >= p.shared_device_accounts]
+        out.append(_ind("SHARED_DEVICE", "Device used by several accounts", bool(shared),
+                        f">= {p.shared_device_accounts} accounts paying from one device in 30 days",
+                        ", ".join(f"{d.facts['device_ref']}: {d.facts['accounts_on_device_30d']} account(s)" for d in counted),
+                        ("One device was used to pay from several accounts, which can indicate card testing or account takeover, or a shared "
+                         "household or business device." if shared else "No device was shared by an unusual number of accounts."),
+                        [d.evidence_ref for d in (shared or counted)]))
     return out
 
 

@@ -20,6 +20,8 @@ param llmProvider string
 param azureOpenAiEndpoint string
 param azureOpenAiDeployment string
 param seedDemoData bool
+param entraTenantId string
+param entraClientId string
 
 var backendName = 'ca-${baseName}-api'
 var frontendName = 'ca-${baseName}-web'
@@ -43,6 +45,8 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 var frontendOrigin = 'https://${frontendName}.${env.properties.defaultDomain}'
 
+var useEntra = !empty(entraTenantId)
+
 resource backend 'Microsoft.App/containerApps@2024-03-01' = {
   name: backendName
   location: location
@@ -62,11 +66,13 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: true      // internal hop frontend -> backend inside the environment
       }
       registries: [{ server: registryServer, identity: identityId }]
-      secrets: [
+      secrets: concat([
         { name: 'jwt-secret', keyVaultUrl: '${keyVaultUri}secrets/finflow-jwt-secret', identity: identityId }
         { name: 'database-url', keyVaultUrl: '${keyVaultUri}secrets/finflow-database-url', identity: identityId }
         { name: 'appinsights', value: appInsightsConnectionString }
-      ]
+      ], useEntra ? [
+        { name: 'entra-client-secret', keyVaultUrl: '${keyVaultUri}secrets/finflow-entra-client-secret', identity: identityId }
+      ] : [])
     }
     template: {
       containers: [
@@ -74,7 +80,7 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'backend'
           image: backendImage
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: [
+          env: concat([
             { name: 'FINFLOW_PROFILE', value: 'azure' }
             { name: 'ENVIRONMENT', value: environmentName }
             { name: 'AZURE_CLIENT_ID', value: identityClientId }
@@ -95,7 +101,13 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'CORS_ORIGINS', value: frontendOrigin }
             { name: 'SEED_ON_START', value: string(seedDemoData) }
             { name: 'LOG_LEVEL', value: 'INFO' }
-          ]
+          ], useEntra ? [
+            { name: 'AUTH_MODE', value: 'entra' }
+            { name: 'ENTRA_TENANT_ID', value: entraTenantId }
+            { name: 'ENTRA_CLIENT_ID', value: entraClientId }
+            { name: 'ENTRA_CLIENT_SECRET', secretRef: 'entra-client-secret' }
+            { name: 'ENTRA_REDIRECT_URI', value: '${frontendOrigin}/api/v1/auth/sso/callback' }
+          ] : [])
           probes: [
             {
               type: 'Liveness'

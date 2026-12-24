@@ -1,17 +1,16 @@
 import { useState } from "react";
-import { AlertCircle, Bot, CheckCircle2, ChevronRight, CircleDashed, FileCheck2, HelpCircle, Scale, ShieldAlert } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronRight, CircleDashed, ShieldAlert } from "lucide-react";
 import type { Evidence, RiskAnalysis } from "@/types/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { RiskBadge, SourceChip } from "@/components/status";
 import { cn, humanize } from "@/lib/utils";
 
-function SectionTitle({ icon: Icon, title, kind, hint }: { icon: typeof Bot; title: string; kind: "fact" | "rule" | "ai" | "unknown"; hint: string }) {
-  const tones = { fact: "green", rule: "navy", ai: "violet", unknown: "amber" } as const;
+function SectionTitle({ title, kind, hint }: { title: string; kind: "fact" | "rule" | "ai" | "unknown"; hint: string }) {
+  const tones = { fact: "green", rule: "navy", ai: "blue", unknown: "amber" } as const;
   const labels = { fact: "Verified source facts", rule: "Deterministic rules", ai: "AI interpretation", unknown: "Unknown / unavailable" };
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
-      <Icon className="h-4 w-4 text-ink-muted" />
+    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
       <h4 className="text-sm font-semibold text-ink">{title}</h4>
       <Badge tone={tones[kind]}>{labels[kind]}</Badge>
       <span className="text-2xs text-ink-faint">{hint}</span>
@@ -34,7 +33,7 @@ export function RiskPanel({ analysis, evidence }: { analysis: RiskAnalysis | nul
         <div><CardTitle>Risk analysis</CardTitle>
           <CardDescription>Rule set {analysis.rule_set_version} · analysis v{analysis.version} · score is computed by deterministic rules; the AI only explains it</CardDescription></div>
         <div className="text-right">
-          <div className="text-2xl font-semibold tabular text-ink">{analysis.risk_score}<span className="text-sm text-ink-faint">/100</span></div>
+          <div className="text-4xl font-semibold leading-none tabular text-ink">{analysis.risk_score}<span className="text-sm text-ink-faint">/100</span></div>
           <RiskBadge level={analysis.risk_level} />
         </div>
       </CardHeader>
@@ -57,8 +56,8 @@ export function RiskPanel({ analysis, evidence }: { analysis: RiskAnalysis | nul
         )}
 
         <section>
-          <SectionTitle icon={Scale} title={`Risk indicators (${triggered} of ${analysis.indicators.length} triggered)`} kind="rule" hint="Expand to see why" />
-          <div className="divide-y divide-border rounded-md border border-border">
+          <SectionTitle title={`Risk indicators (${triggered} of ${analysis.indicators.length} triggered)`} kind="rule" hint="Expand to see why" />
+          <div className="divide-y divide-border border-y border-border">
             {analysis.indicators.map((i) => {
               const isOpen = open === i.code;
               return (
@@ -80,7 +79,7 @@ export function RiskPanel({ analysis, evidence }: { analysis: RiskAnalysis | nul
                       </dl>
                       {!i.data_available && <p className="text-xs text-amber-800">Source data unavailable — this indicator could not be evaluated and contributes 0.</p>}
                       {i.evidence_refs.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1">
                           {i.evidence_refs.map((r) => <SourceChip key={r} system={byRef[r]?.source_system ?? "evidence"} record={byRef[r]?.source_record_id ?? r} />)}
                         </div>
                       )}
@@ -93,7 +92,7 @@ export function RiskPanel({ analysis, evidence }: { analysis: RiskAnalysis | nul
         </section>
 
         <section>
-          <SectionTitle icon={FileCheck2} title="Verified facts" kind="fact" hint="Retrieved from source systems" />
+          <SectionTitle title="Verified facts" kind="fact" hint="Retrieved from source systems" />
           <ul className="space-y-1.5">
             {analysis.verified_facts.map((f) => (
               <li key={f.evidence_ref} className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -103,8 +102,8 @@ export function RiskPanel({ analysis, evidence }: { analysis: RiskAnalysis | nul
           </ul>
         </section>
 
-        <section className="rounded-md border border-violet-200 bg-violet-50/40 p-3">
-          <SectionTitle icon={Bot} title="AI investigation summary" kind="ai" hint={`${analysis.llm_provider} · ${analysis.llm_model ?? ""} · schema-validated`} />
+        <section className="rounded-md border border-steel-200 bg-steel-50/60 p-3">
+          <SectionTitle title="AI investigation summary" kind="ai" hint={`${analysis.llm_provider} · ${analysis.llm_model ?? ""} · schema-validated`} />
           <p className="text-sm leading-relaxed text-ink">{analysis.ai_summary}</p>
           {analysis.ai_interpretations.length > 0 && (
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-muted">{analysis.ai_interpretations.map((t, k) => <li key={k}>{t}</li>)}</ul>
@@ -113,26 +112,26 @@ export function RiskPanel({ analysis, evidence }: { analysis: RiskAnalysis | nul
         </section>
 
         <section>
-          <SectionTitle icon={Bot} title="Competing hypotheses" kind="ai" hint="Plausibility, not probability" />
+          <SectionTitle title="Competing hypotheses" kind="ai" hint="Plausibility, not probability" />
           <div className="grid gap-2 md:grid-cols-2">
             {analysis.hypotheses.map((h) => (
-              <div key={h.title} className="rounded-md border border-border p-3">
+              <div key={h.title} className="rounded-md border border-border p-4">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-medium text-ink">{h.title}</span>
                   <Badge tone={h.plausibility === "more_plausible" ? "orange" : h.plausibility === "plausible" ? "amber" : "neutral"}>{humanize(h.plausibility)}</Badge>
                 </div>
                 <p className="mt-1 text-xs text-ink-muted">{h.description}</p>
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {h.supporting_indicators.map((s) => <Badge key={`s${s}`} tone="blue">+ {s}</Badge>)}
-                  {h.contradicting_indicators.map((s) => <Badge key={`c${s}`}>− {s}</Badge>)}
-                </div>
+                <dl className="mt-3 space-y-1 text-xs">
+                  {h.supporting_indicators.length > 0 && <div><dt className="inline text-ink-faint">For: </dt><dd className="inline text-ink">{h.supporting_indicators.map(humanize).join(", ")}</dd></div>}
+                  {h.contradicting_indicators.length > 0 && <div><dt className="inline text-ink-faint">Against: </dt><dd className="inline text-ink">{h.contradicting_indicators.map(humanize).join(", ")}</dd></div>}
+                </dl>
               </div>
             ))}
           </div>
         </section>
 
         <section>
-          <SectionTitle icon={HelpCircle} title="Missing information" kind="unknown" hint="Never fabricated" />
+          <SectionTitle title="Missing information" kind="unknown" hint="Never fabricated" />
           {analysis.missing_information.length === 0 ? <p className="text-sm text-ink-muted">No gaps identified.</p> : (
             <ul className="space-y-1 text-sm text-ink">{analysis.missing_information.map((m) => <li key={m} className="flex gap-2"><CircleDashed className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{m}</li>)}</ul>
           )}

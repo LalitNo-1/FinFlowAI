@@ -1,4 +1,4 @@
-import { Bot, Check, Cpu, Store, User as UserIcon, X } from "lucide-react";
+import { Bot, Cpu, User as UserIcon } from "lucide-react";
 import type { AuditEntry, CaseDetail, StatusHistoryEntry } from "@/types/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TD, TH, THead, TR } from "@/components/ui/table";
@@ -13,24 +13,20 @@ export function Lifecycle({ history, status }: { history: StatusHistoryEntry[]; 
   const reached = new Set(history.map((h) => h.status));
   const escalated = status === "ESCALATED";
   return (
-    <div className="flex flex-wrap items-center gap-y-2">
-      {LIFECYCLE.map((s, i) => {
+    <ol className="grid grid-cols-3 gap-1 md:grid-flow-col md:auto-cols-fr md:grid-cols-none">
+      {LIFECYCLE.map((s) => {
         const done = reached.has(s as never);
         const current = s === status;
         const h = [...history].reverse().find((x) => x.status === s);
         return (
-          <div key={s} className="flex items-center">
-            <div className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
-              current ? "border-brand-600 bg-brand-600 text-white" : done ? "border-brand-200 bg-brand-50 text-brand-700" : "border-border bg-white text-ink-faint")}
-              title={h ? `${dateTime(h.at)} · ${h.by}${h.note ? ` — ${h.note}` : ""}` : undefined}>
-              {done && !current && <Check className="h-3 w-3" />}{s === "AWAITING_APPROVAL" ? "Awaiting review" : humanize(s)}
-            </div>
-            {i < LIFECYCLE.length - 1 && <div className={cn("h-px w-5", done ? "bg-brand-200" : "bg-border")} />}
-          </div>
+          <li key={s} aria-current={current ? "step" : undefined} title={h ? `${dateTime(h.at)} · ${h.by}${h.note ? ` — ${h.note}` : ""}` : undefined}
+            className={cn("border-t-2 pt-1.5 text-xs", current ? "border-brand-500 font-semibold text-ink" : done ? "border-brand-200 text-ink-muted" : "border-surface-sunken text-ink-faint")}>
+            {s === "AWAITING_APPROVAL" ? "Awaiting review" : humanize(s)}
+          </li>
         );
       })}
-      {escalated && <><div className="h-px w-5 bg-red-200" /><div className="rounded-full border border-red-600 bg-red-600 px-2.5 py-1 text-xs text-white">Escalated</div></>}
-    </div>
+      {escalated && <li aria-current="step" className="border-t-2 border-red-500 pt-1.5 text-xs font-semibold text-red-700">Escalated</li>}
+    </ol>
   );
 }
 
@@ -86,9 +82,9 @@ export function EvidenceTimeline({ c }: { c: CaseDetail }) {
         <ol className="relative space-y-4 border-l border-border pl-5">
           {items.map((e) => (
             <li key={e.id} className="relative">
-              <span className={cn("absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white",
+              <span className={cn("absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-surface",
                 e.retrieval_status === "RETRIEVED" ? "bg-emerald-500" : e.retrieval_status === "FAILED" ? "bg-red-500" : "bg-amber-500")} />
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <Badge tone="navy">{humanize(e.evidence_type)}</Badge><RetrievalBadge status={e.retrieval_status} />
                 <span className="text-2xs text-ink-faint tabular">{dateTime(e.observed_at)}</span>
                 <span className="mono text-2xs text-ink-faint">{e.evidence_ref}</span>
@@ -110,9 +106,9 @@ export function EntityCards({ c }: { c: CaseDetail }) {
   const missingMerchant = c.evidence.find((e) => e.evidence_type === "MERCHANT" && e.retrieval_status !== "RETRIEVED");
   const missingDevice = c.evidence.find((e) => e.evidence_type === "DEVICE" && e.retrieval_status !== "RETRIEVED");
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-1 2xl:grid-cols-3">
       <Card>
-        <CardHeader><div className="flex items-center gap-2"><Store className="h-4 w-4 text-ink-muted" /><CardTitle>Merchant</CardTitle></div><SourceChip system="merchant_api" /></CardHeader>
+        <CardHeader><CardTitle>Merchant</CardTitle><SourceChip system="merchant_api" /></CardHeader>
         <CardContent className="space-y-3">
           {c.merchants.map((m) => (
             <dl key={m.merchant_ref} className="grid grid-cols-2 gap-2">
@@ -124,7 +120,7 @@ export function EntityCards({ c }: { c: CaseDetail }) {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><div className="flex items-center gap-2"><Cpu className="h-4 w-4 text-ink-muted" /><CardTitle>Device</CardTitle></div><SourceChip system="device_intel_api" /></CardHeader>
+        <CardHeader><CardTitle>Device</CardTitle><SourceChip system="device_intel_api" /></CardHeader>
         <CardContent className="space-y-3">
           {c.devices.map((d) => (
             <dl key={String(d.device_ref)} className="grid grid-cols-2 gap-2">
@@ -138,7 +134,7 @@ export function EntityCards({ c }: { c: CaseDetail }) {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><div className="flex items-center gap-2"><UserIcon className="h-4 w-4 text-ink-muted" /><CardTitle>Historical activity</CardTitle></div><SourceChip system="transaction_api" /></CardHeader>
+        <CardHeader><CardTitle>Historical activity</CardTitle><SourceChip system="transaction_api" /></CardHeader>
         <CardContent className="space-y-3">
           {hist ? (
             <dl className="grid grid-cols-2 gap-2">
@@ -167,7 +163,7 @@ export function ExecutionTimeline({ c }: { c: CaseDetail }) {
       <tbody>
         {c.executions.map((e) => (
           <TR key={e.id}>
-            <TD><span className="flex items-center gap-2"><Bot className="h-3.5 w-3.5 text-ink-faint" />{e.agent_name}</span></TD>
+            <TD><span className="flex items-center gap-2">{e.agent_name}</span></TD>
             <TD className="mono text-xs">{e.node_name}</TD><TD><ExecStatusBadge status={e.status} /></TD>
             <TD className="tabular text-ink-muted">{dateTime(e.started_at)}</TD><TD className="text-right tabular">{duration(e.duration_ms)}</TD>
             <TD className="text-center tabular">{e.retry_count}</TD>
@@ -189,7 +185,7 @@ export function AuditTrail({ entries }: { entries: AuditEntry[] }) {
         {entries.map((a) => (
           <TR key={a.id}>
             <TD className="tabular text-ink-muted">{dateTime(a.occurred_at)}</TD>
-            <TD><span className="flex items-center gap-1.5">{a.actor_type === "AGENT" ? <Bot className="h-3.5 w-3.5 text-violet-600" /> : a.actor_type === "USER" ? <UserIcon className="h-3.5 w-3.5 text-brand-600" /> : <Cpu className="h-3.5 w-3.5 text-ink-faint" />}{a.actor_name}</span></TD>
+            <TD><span className="flex items-center gap-1.5">{a.actor_type === "AGENT" ? <Bot className="h-3.5 w-3.5 text-steel-600" /> : a.actor_type === "USER" ? <UserIcon className="h-3.5 w-3.5 text-brand-700" /> : <Cpu className="h-3.5 w-3.5 text-ink-faint" />}{a.actor_name}</span></TD>
             <TD className="mono text-xs">{a.action}</TD>
             <TD className="max-w-[180px] truncate font-mono text-2xs text-ink-muted">{a.previous_state ? JSON.stringify(a.previous_state) : "—"}</TD>
             <TD className="max-w-[220px] truncate font-mono text-2xs text-ink-muted" title={JSON.stringify(a.new_state ?? a.detail)}>{a.new_state ? JSON.stringify(a.new_state) : a.detail ? JSON.stringify(a.detail) : "—"}</TD>
@@ -209,8 +205,8 @@ export function PolicyDecisions({ c }: { c: CaseDetail }) {
         {c.approvals.map((a) => (
           <TR key={a.id}>
             <TD className="mono text-xs">{a.action_type}</TD><TD className="text-ink-muted">{a.proposed_by}</TD>
-            <TD>{a.status === "APPROVED" ? <Badge tone="green"><Check className="h-3 w-3" />Allowed</Badge>
-              : a.status === "BLOCKED" || a.status === "REJECTED" ? <Badge tone="red"><X className="h-3 w-3" />{humanize(a.status)}</Badge>
+            <TD>{a.status === "APPROVED" ? <Badge tone="green">Allowed</Badge>
+              : a.status === "BLOCKED" || a.status === "REJECTED" ? <Badge tone="red">{humanize(a.status)}</Badge>
               : <Badge tone="amber">{humanize(a.status)}</Badge>}</TD>
             <TD className="max-w-[420px] truncate text-xs text-ink-muted" title={a.reason ?? ""}>{a.reason}</TD>
             <TD className="mono text-2xs text-ink-faint">{a.policy_version}</TD>

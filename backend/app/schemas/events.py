@@ -44,13 +44,13 @@ def looks_like_pan(text: str) -> bool:
     return False
 
 
-def _contains_pan(value: Any) -> bool:
+def contains_pan(value: Any) -> bool:
     if isinstance(value, str):
         return looks_like_pan(value)
     if isinstance(value, dict):
-        return any(looks_like_pan(str(k)) or _contains_pan(v) for k, v in value.items())
+        return any(looks_like_pan(str(k)) or contains_pan(v) for k, v in value.items())
     if isinstance(value, (list, tuple)):
-        return any(_contains_pan(v) for v in value)
+        return any(contains_pan(v) for v in value)
     return False
 
 
@@ -141,7 +141,7 @@ class EventEnvelope(BaseModel):
             forbidden = {"card_number", "pan", "cvv", "cvc", "security_code"}
             if isinstance(payload, dict) and forbidden & {k.lower() for k in payload}:
                 raise ValueError("raw card data fields are not accepted")
-            if _contains_pan({k: v for k, v in data.items() if k not in ("event_id", "correlation_id", "occurred_at")}):
+            if contains_pan({k: v for k, v in data.items() if k not in ("event_id", "correlation_id", "occurred_at")}):
                 raise ValueError("payload appears to contain a raw card number; only tokenized IDs are accepted")
         return data
 

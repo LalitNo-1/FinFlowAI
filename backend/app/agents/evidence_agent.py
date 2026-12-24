@@ -25,7 +25,7 @@ from app.schemas.agents import EvidenceRecord
 
 CENTS = Decimal("0.01")
 
-EVIDENCE_TOOLS = frozenset({"transaction.get", "transaction.account_history", "merchant.get", "device.get", "cases.prior_cases", "cases.prior_alerts"})
+EVIDENCE_TOOLS = frozenset({"transaction.get", "transaction.account_history", "merchant.get", "device.get", "device.account_count", "cases.prior_cases", "cases.prior_alerts"})
 
 
 class EvidenceOutput(BaseModel):
@@ -102,7 +102,10 @@ class EvidenceCollectionAgent:
                     description=f"{t.currency} {t.amount} {t.channel.replace('_', ' ').lower()} payment at {t.merchant_ref}",
                     facts={"transaction_ref": t.transaction_ref, "amount": str(t.amount), "currency": t.currency,
                            "merchant_ref": t.merchant_ref, "device_ref": t.device_ref, "channel": t.channel,
-                           "status": t.status, "ip_country": t.ip_country, "occurred_at": t.occurred_at.isoformat()},
+                           "status": t.status, "ip_country": t.ip_country, "occurred_at": t.occurred_at.isoformat(),
+                           # Only when the source stated them: absent means "not supplied", never "no".
+                           **({"authentication_result": t.authentication_result} if t.authentication_result else {}),
+                           **({"reported_unauthorized": t.reported_unauthorized} if t.reported_unauthorized is not None else {})},
                     observed_at=_iso(t.occurred_at), completeness=1.0, transaction_ref=t.transaction_ref,
                     retrieval_status=RetrievalStatus.RETRIEVED.value,
                 ))
@@ -132,6 +135,8 @@ class EvidenceCollectionAgent:
             for dref, txn_for in sorted(devices.items()):
                 try:
                     d = await tools.call("device.get", device_ref=dref)
+                    last_txn = max(t.occurred_at for t in txns if t.device_ref == dref)
+                    sharing = await tools.call("device.account_count", device_ref=dref, until=last_txn) if d else None
                 except ConnectorError as exc:
                     unavailable(EvidenceType.DEVICE, f"EV-DEV-{dref}", "device_intel_api", dref,
                                 f"Device {dref} could not be retrieved (Device Intelligence API error)", txn_for, True, str(exc))
@@ -149,7 +154,7 @@ class EvidenceCollectionAgent:
                     facts={"device_ref": d.device_ref, "device_type": d.device_type, "os": d.os, "geo_country": d.geo_country,
                            "first_seen_at": d.first_seen_at.isoformat(), "last_seen_at": d.last_seen_at.isoformat(),
                            "is_trusted": d.is_trusted, "device_age_hours_at_first_txn": age_hours,
-                           "belongs_to_account": d.account_token == account},
+                           "belongs_to_account": d.account_token == account, "accounts_on_device_30d": sharing},
                     observed_at=_iso(d.last_seen_at), completeness=1.0, transaction_ref=txn_for,
                     retrieval_status=RetrievalStatus.RETRIEVED.value,
                 ))
@@ -174,7 +179,7 @@ class EvidenceCollectionAgent:
                 records.append(EvidenceRecord(
                     evidence_ref=hist_ref, evidence_type=EvidenceType.ACCOUNT_HISTORY.value, source_system="transaction_api",
                     source_record_id=account,
-                    description=(f"{len(history)} prior transaction(s) in 90 days; median {facts['median_amount']} USD"
+                    description=(f"{len(history)} prior transaction(s) in 90 days; median {facts['median_amount']} {history[-1].currency}"
                                  if history else "No prior transactions found in the 90-day lookback window"),
                     facts=facts, observed_at=_iso(window_start), completeness=complete, transaction_ref=None,
                     retrieval_status=(RetrievalStatus.RETRIEVED if history else RetrievalStatus.PARTIAL).value,

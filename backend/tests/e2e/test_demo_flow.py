@@ -50,10 +50,15 @@ async def test_full_demo_lifecycle(client: httpx.AsyncClient) -> None:
     res = (await client.post(f"{API}/cases/{case['id']}/disposition",
                              json={"disposition": "CONFIRMED_SUSPICIOUS", "note": "Customer did not authorise these purchases."},
                              headers=h)).json()
+    assert res["pending_approval"] and res["status"] == "AWAITING_APPROVAL"
+    res = (await client.post(f"{API}/cases/{case['id']}/disposition/approvals/{res['approval_id']}", json={"decision": "approve"},
+                             headers=await auth_headers(client, "supervisor@finflow.demo"))).json()
     assert res["verified"] and res["status"] == "VERIFIED"
 
     # 13. audit trail
-    audit = [x["action"] for x in (await client.get(f"{API}/cases/{case['id']}/audit", headers=h)).json()]
+    assert (await client.get(f"{API}/cases/{case['id']}/audit", headers=h)).status_code == 403  # analysts lack VIEW_AUDIT
+    auditor = await auth_headers(client, "auditor@finflow.demo")
+    audit = [x["action"] for x in (await client.get(f"{API}/cases/{case['id']}/audit", headers=auditor)).json()]
     for expected in ("ALERT_RECEIVED", "ALERTS_CORRELATED", "ALERT_DUPLICATE_DETECTED", "EVIDENCE_COLLECTED", "POLICY_ALLOWED",
                      "CASE_CREATED", "CASE_ASSIGNED", "CASE_VERIFIED", "DISPOSITION_RECORDED", "CASE_UPDATE_VERIFIED"):
         assert expected in audit, expected

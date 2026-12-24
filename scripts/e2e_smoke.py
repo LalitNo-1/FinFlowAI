@@ -129,13 +129,24 @@ def main() -> None:
     key = str(uuid.uuid4())
     op = c.call("POST", f"/cases/{case['id']}/disposition", {"disposition": "CONFIRMED_SUSPICIOUS", "note": "Smoke test review"},
                 headers={"Idempotency-Key": key})
-    check(op["verified"] and op["status"] == "VERIFIED", "disposition written and verified by read-back")
+    check(op["pending_approval"] and op["status"] != "VERIFIED", "confirmed-suspicious decision waits for a second person")
+    approve = f"/cases/{case['id']}/disposition/approvals/{op['approval_id']}"
+    c.call("POST", approve, {"decision": "approve"}, expect=403)
+    check(True, "the analyst cannot approve their own decision")
+    supervisor = Client(args.base)
+    supervisor.login("supervisor@finflow.demo")
+    op = supervisor.call("POST", approve, {"decision": "approve"})
+    check(op["verified"] and op["status"] == "VERIFIED", "approved by a supervisor, written and verified by read-back")
     again = c.call("POST", f"/cases/{case['id']}/disposition", {"disposition": "CONFIRMED_SUSPICIOUS", "note": "Smoke test review"},
                    headers={"Idempotency-Key": key})
     check(again["idempotent_replay"], "retry with same Idempotency-Key is a no-op")
 
     print("\n6. Audit trail and dashboard")
-    actions = {a["action"] for a in c.call("GET", f"/cases/{case['id']}/audit")}
+    c.call("GET", f"/cases/{case['id']}/audit", expect=403)
+    check(True, "analyst cannot read the case audit trail (needs view_audit)")
+    auditor = Client(args.base)
+    auditor.login("auditor@finflow.demo")
+    actions = {a["action"] for a in auditor.call("GET", f"/cases/{case['id']}/audit")}
     needed = {"ALERT_RECEIVED", "CASE_CREATED", "EVIDENCE_ATTACHED", "POLICY_BLOCKED", "DISPOSITION_RECORDED", "CASE_UPDATE_VERIFIED"}
     check(needed <= actions, f"case audit contains {sorted(needed)}")
     after = c.call("GET", "/dashboard/overview")

@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from app.adapters.blob import get_blob_store
@@ -14,6 +14,7 @@ from app.api.sorting import CASE_STATUS_ORDER, SEVERITY_ORDER, rank  # noqa: E40
 from app.api.v1.serializers import alerts_for_case
 from app.core.errors import NotFoundError
 from app.core.security import Permission
+from app.database.base import utcnow
 from app.database.session import get_session_factory
 from app.models import (
     AgentExecution,
@@ -36,12 +37,14 @@ from app.schemas.api import (
     CaseDetail,
     CaseListItem,
     CreateCaseRequest,
+    DispositionApprovalRequest,
     DispositionRequest,
     EvidenceOut,
     ExecutionOut,
     InvestigateResponse,
     OperationResponse,
     Page,
+    PendingDisposition,
     RiskAnalysisOut,
 )
 from app.services import case_service
@@ -58,15 +61,16 @@ SORTS = {"created_at": InvestigationCase.created_at, "risk_score": Investigation
 def _list_query() -> Any:
     alert_count = select(RiskAlert.case_id, func.count().label("n")).where(RiskAlert.investigation_status != "DUPLICATE") \
         .group_by(RiskAlert.case_id).subquery()
-    return (select(InvestigationCase, User.full_name, func.coalesce(alert_count.c.n, 0))
+    pending = exists().where(*case_service.open_proposal_filter(utcnow())).correlate(InvestigationCase)
+    return (select(InvestigationCase, User.full_name, func.coalesce(alert_count.c.n, 0), pending.label("pending_approval"))
             .outerjoin(User, User.id == InvestigationCase.assigned_to_id)
             .outerjoin(alert_count, alert_count.c.case_id == InvestigationCase.id))
 
 
 def _item(row: Any) -> CaseListItem:
-    c, name, n = row
+    c, name, n, pending = row
     item = CaseListItem.model_validate(c)
-    item.assignee_name, item.alert_count = name, n
+    item.assignee_name, item.alert_count, item.pending_approval = name, n, bool(pending)
     return item
 
 
@@ -81,6 +85,7 @@ async def list_cases(
     date_from: Annotated[datetime | None, Query()] = None,
     date_to: Annotated[datetime | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    pending_approval: Annotated[bool | None, Query(description="Only cases with a decision waiting for a second person")] = None,
     include_historical: bool = True,
     sort: Annotated[str, Query(pattern=r"^-?(created_at|risk_score|total_amount|priority|status|updated_at|evidence_completeness)$")] = "-created_at",
 ) -> Page[CaseListItem]:
@@ -107,6 +112,9 @@ async def list_cases(
         like = f"%{q.strip()}%"
         query = query.where(or_(InvestigationCase.case_ref.ilike(like), InvestigationCase.account_token.ilike(like),
                                 InvestigationCase.primary_transaction_ref.ilike(like)))
+    if pending_approval is not None:
+        waiting = exists().where(*case_service.open_proposal_filter(utcnow())).correlate(InvestigationCase)
+        query = query.where(waiting if pending_approval else ~waiting)
     if not include_historical:
         query = query.where(InvestigationCase.is_historical.is_(False))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
@@ -129,6 +137,9 @@ async def get_case(case_id: uuid.UUID, db: DB) -> CaseDetail:
     case: InvestigationCase = row[0]
     base = _item(row)
     disp_by = await db.get(User, case.disposition_by_id) if case.disposition_by_id else None
+    approved_by = await db.get(User, case.disposition_approved_by_id) if case.disposition_approved_by_id else None
+    open_p = (await db.execute(select(Approval).join(InvestigationCase, InvestigationCase.id == Approval.case_id).where(
+        InvestigationCase.id == case_id, *case_service.open_proposal_filter(utcnow())).order_by(Approval.created_at))).scalars().first()
     alerts = await alerts_for_case(db, case.id)
     evidence = (await db.execute(select(Evidence).where(Evidence.case_id == case.id).order_by(Evidence.observed_at))).scalars().all()
     analyses = (await db.execute(select(RiskAnalysis).where(RiskAnalysis.case_id == case.id).order_by(RiskAnalysis.version))).scalars().all()
@@ -144,7 +155,13 @@ async def get_case(case_id: uuid.UUID, db: DB) -> CaseDetail:
         **base.model_dump(),
         idempotency_key=case.idempotency_key, correlation_id=case.correlation_id, correlation_key=case.correlation_key, summary=case.summary,
         missing_evidence=case.missing_evidence or [], disposition_note=case.disposition_note,
-        disposition_by_name=disp_by.full_name if disp_by else None, disposition_at=case.disposition_at, policy_version=case.policy_version,
+        disposition_by_name=disp_by.full_name if disp_by else None, disposition_at=case.disposition_at,
+        disposition_approved_by_name=approved_by.full_name if approved_by else None,
+        pending_disposition=PendingDisposition(
+            approval_id=open_p.id, disposition=open_p.action_payload["disposition"], note=open_p.action_payload.get("note"),
+            proposed_by_id=open_p.proposed_by_id, proposed_by=open_p.proposed_by, proposed_at=open_p.created_at,
+            expires_at=open_p.expires_at) if open_p else None,
+        policy_version=case.policy_version,
         verification_detail=case.verification_detail, status_history=case.status_history or [], window_start=case.window_start,
         window_end=case.window_end, version=case.version, investigation_started_at=case.investigation_started_at,
         investigation_completed_at=case.investigation_completed_at, alerts=alerts,
@@ -196,6 +213,14 @@ async def disposition(case_id: uuid.UUID, body: DispositionRequest,
     return OperationResponse(**res.model_dump())
 
 
+@router.post("/{case_id}/disposition/approvals/{approval_id}", response_model=OperationResponse,
+             summary="Approve or reject a proposed disposition (a different person), or withdraw your own")
+async def decide_disposition(case_id: uuid.UUID, approval_id: uuid.UUID, body: DispositionApprovalRequest,
+                             user: Annotated[User, Depends(require(Permission.DISPOSITION_CASE))]) -> OperationResponse:
+    res = await case_service.decide_disposition(get_session_factory(), user, case_id, approval_id, body.decision == "approve", body.note)
+    return OperationResponse(**res.model_dump())
+
+
 @router.post("/{case_id}/actions", summary="Request an action through the policy gateway (prohibited actions are blocked)")
 async def request_action(case_id: uuid.UUID, body: ActionRequest,
                          user: Annotated[User, Depends(require(Permission.INVESTIGATE))]) -> dict[str, Any]:
@@ -215,7 +240,7 @@ async def case_evidence(case_id: uuid.UUID, db: DB) -> list[EvidenceOut]:
     return [EvidenceOut.model_validate(e) for e in rows]
 
 
-@router.get("/{case_id}/audit", response_model=list[AuditOut], dependencies=[Depends(require(Permission.VIEW_CASES))])
+@router.get("/{case_id}/audit", response_model=list[AuditOut], dependencies=[Depends(require(Permission.VIEW_AUDIT))])
 async def case_audit(case_id: uuid.UUID, db: DB) -> list[AuditOut]:
     case = await db.get(InvestigationCase, case_id)
     if case is None:
@@ -233,18 +258,26 @@ async def case_audit(case_id: uuid.UUID, db: DB) -> list[AuditOut]:
 
 
 @router.post("/{case_id}/export", summary="Export the evidence packet to blob storage")
-async def export(case_id: uuid.UUID, db: DB, user: Annotated[User, Depends(require(Permission.VIEW_AUDIT))]) -> dict[str, Any]:
+async def export(case_id: uuid.UUID, db: DB, user: Annotated[User, Depends(require(Permission.EXPORT_EVIDENCE))]) -> dict[str, Any]:
     detail = await get_case(case_id, db)
     audit = await case_audit(case_id, db)
-    packet = {"case": detail.model_dump(mode="json"), "audit": [a.model_dump(mode="json") for a in audit], "exported_by": user.full_name}
-    key = f"cases/{detail.case_ref}/evidence-packet.json"
+    analyses = (await db.execute(select(RiskAnalysis).where(RiskAnalysis.case_id == case_id).order_by(RiskAnalysis.version))).scalars().all()
+    exported_at = utcnow()
+    export_id = uuid.uuid4()
+    packet = {"case": detail.model_dump(mode="json"),
+              # Every analysis version in full, each with the evidence it was based on, not only the latest.
+              "analyses": [RiskAnalysisOut.model_validate(a).model_dump(mode="json") for a in analyses],
+              "audit": [a.model_dump(mode="json") for a in audit], "exported_by": user.full_name,
+              "exported_at": exported_at.isoformat(), "export_id": str(export_id)}
+    # One object per export: earlier packets are never overwritten, so each export stays a fixed record.
+    key = f"cases/{detail.case_ref}/evidence-packet-{exported_at.strftime('%Y%m%dT%H%M%SZ')}-{export_id.hex[:8]}.json"
     store = get_blob_store()
     await store.put_json(key, packet)
     await record_audit(db, actor=Actor.user(user), action="EVIDENCE_PACKET_EXPORTED", entity_type="case", entity_id=case_id, case_id=case_id,
-                       detail={"location": key, "store": store.name})
+                       detail={"location": key, "store": store.name, "export_id": str(export_id), "analysis_versions": len(analyses)})
     await db.commit()
     # Only the logical blob key: no host file paths or storage-account URLs leave the API.
-    return {"case_ref": detail.case_ref, "location": key, "store": store.name}
+    return {"case_ref": detail.case_ref, "location": key, "store": store.name, "export_id": str(export_id)}
 
 
 _ = aliased

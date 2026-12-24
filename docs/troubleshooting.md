@@ -28,12 +28,12 @@ Compose has no built-in signing key. Create `.env` (`cp .env.example .env`) and 
 
 ### No case appears after replaying a scenario
 * **Kill switch** or **queue pause** engaged — banner at the top of the console; release it on
-  Connector Health (alerts held as *Paused* are re-queued).
-* A connector fault is still injected — reset all to *No fault* on Connector Health.
-* Check **Agent Monitoring** for a failed step; failed runs create an *Escalated* exception case.
+  Connectors (alerts held as *Paused* are re-queued).
+* A connector fault is still injected — reset all to *No fault* on Connectors.
+* Check **Agents** for a failed step; failed runs create an *Escalated* exception case.
 
 ### "Your role does not have access to this page"
-Expected: e.g. analysts cannot open the Audit Center. Sign out and use supervisor/auditor/admin.
+Expected: e.g. analysts cannot open the Audit page. Sign out and use supervisor/auditor/admin.
 
 ### Disposition or re-investigation returns 403
 * Analysts act only on cases **assigned to them** (not unassigned ones). Replayed scenarios are assigned to

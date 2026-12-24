@@ -10,6 +10,7 @@ import CaseDetailPage from "@/pages/CaseDetailPage";
 import AgentsPage from "@/pages/AgentsPage";
 import AuditPage from "@/pages/AuditPage";
 import ConnectorsPage from "@/pages/ConnectorsPage";
+import PoliciesPage from "@/pages/PoliciesPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -21,7 +22,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 function RequirePerm({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useAuth();
-  if (!can(perm)) return <div className="rounded-md border border-border bg-white p-6 text-sm text-ink-muted">Your role does not have access to this page.</div>;
+  if (!can(perm)) return <div className="rounded-md border border-border bg-surface p-6 text-sm text-ink-muted">Your role does not have access to this page.</div>;
   return <>{children}</>;
 }
 
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="cases/:caseId" element={<CaseDetailPage />} />
         <Route path="agents" element={<AgentsPage />} />
         <Route path="audit" element={<RequirePerm perm="view_audit"><AuditPage /></RequirePerm>} />
+        <Route path="policies" element={<RequirePerm perm="view_policy"><PoliciesPage /></RequirePerm>} />
         <Route path="connectors" element={<ConnectorsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

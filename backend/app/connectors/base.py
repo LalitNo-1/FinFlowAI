@@ -11,6 +11,7 @@ import time
 from typing import ClassVar
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConnectorError
@@ -27,6 +28,20 @@ CONNECTOR_CATALOG: dict[str, str] = {
     "postgresql": "PostgreSQL",
     "llm_provider": "LLM Provider",
 }
+
+
+async def register_connectors(session: AsyncSession) -> None:
+    """Make sure every known connector has a status row. Safe to run from several replicas at once."""
+    have = set((await session.execute(select(ConnectorStatus.connector_name))).scalars().all())
+    for key, display in CONNECTOR_CATALOG.items():
+        if key in have:
+            continue
+        try:
+            async with session.begin_nested():
+                session.add(ConnectorStatus(connector_name=key, display_name=display, is_mock=key != "postgresql"))
+        except IntegrityError:
+            pass  # another replica registered it first
+    await session.commit()
 
 
 class BaseConnector:

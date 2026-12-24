@@ -100,7 +100,20 @@ shows the complete workflow.
 run is interrupted, re-invoking it for the same thread resumes from the next pending node
 (`graph.aget_state(...).next`) — nodes that already committed work are not repeated.
 
-## Risk scoring (`rules-2026.12-v1`)
+## Raw transaction feed
+
+`app/services/transaction_feed.py` stores each payment, derives signals **as of the time it happened** and queues alerts
+in the same database transaction (outbox), so a crash cannot store a payment and lose its alert. Alert ids are derived
+from the payment and rule, so a retry never raises a second one. Payments of one account are evaluated one at a time on
+PostgreSQL. A payment raises an alert when its signals reach the policy's threshold.
+
+## Risk policy versions
+
+Thresholds, weights, alert points and references live in a risk policy version. A draft is published by someone other than
+its author, published versions never change, and only one is in use. Every analysis records the version it used. A policy
+covers one currency; payments in another are rejected. Prohibited actions are in code and are not part of the policy.
+
+## Risk scoring (defaults, `rules-2026.12-v2`)
 
 | Indicator | Weight | Trigger |
 |-----------|-------:|---------|
@@ -111,6 +124,10 @@ run is interrupted, re-invoking it for the same thread resumes from the next pen
 | PRIOR_ALERTS | 10 | ≥ 1 alert in previous 30 days or a prior confirmed-suspicious case |
 | GEO_MISMATCH | 10 | transaction IP country ≠ device country |
 | CORRELATED_ALERTS | 5 | ≥ 2 alerts correlated into the case |
+
+| CUSTOMER_REPORT | 30 | the customer reported a payment as unauthorised |
+| AUTH_FAILED | 15 | an authentication attempt failed |
+| SHARED_DEVICE | 15 | device used by ≥ 3 accounts in 30 days |
 
 Levels: LOW < 30 ≤ MEDIUM < 60 ≤ HIGH < 85 ≤ CRITICAL. Indicators whose data is unavailable are shown
 as "no data" and contribute nothing.
@@ -123,6 +140,8 @@ RECEIVED → VALIDATED → PLANNED → AWAITING_APPROVAL ──(analyst disposit
                                          └─────────► ESCALATED ◄──────────────┘
 ```
 
+A `CONFIRMED_SUSPICIOUS` decision waits for a second person before it is written; the case does not move until then.
+
 Dispositions: `CONFIRMED_SUSPICIOUS` / `FALSE_POSITIVE` → VERIFIED, `NEEDS_FURTHER_INVESTIGATION` →
 AWAITING_APPROVAL, `ESCALATED` → ESCALATED. Analysts may only disposition cases assigned to
 them; escalated cases and overrides of someone else's decision need a supervisor.
@@ -132,8 +151,14 @@ them; escalated cases and overrides of someone else's decision need a supervisor
 The Case Management connector (`app/connectors/case_management.py`):
 
 * commits in its own session; optimistic `version`;
-* create is idempotent on the case idempotency key; updates carry an `update_key` recorded in
-  `action_receipt.applied_update_keys`, so a replayed update is a no-op;
+* create is idempotent on the case idempotency key; updates carry an `update_key` recorded in the
+  `case_update_receipts` table in the same transaction (one row per key, never pruned), so a replayed
+  update is a no-op however late it arrives (`action_receipt.applied_update_keys` keeps only the 50 most
+  recent keys, for display);
+* each risk-analysis version stores `evidence_snapshot`, a frozen copy of the evidence records it was based
+  on, so a later refresh of the evidence never changes what an earlier analysis shows;
+* retries use exponential backoff with full jitter (base `RETRY_BACKOFF_SECONDS`, default 0.5 s, capped at
+  10 s); the case-write node is not retried again at the workflow level, so attempts never multiply;
 * `write_with_reconciliation`: on an ambiguous failure (e.g. timeout after the write landed) it **reads
   authoritative state before retrying**, bounded by `MAX_WRITE_RETRIES`;
 * fault modes for demonstration: `DOWN`, `TIMEOUT_AFTER_WRITE`, `VERIFY_MISMATCH`.
@@ -142,5 +167,6 @@ The Case Management connector (`app/connectors/case_management.py`):
 
 `users`, `merchants`, `devices`, `transactions`, `risk_alerts`, `investigation_cases`, `evidence`,
 `risk_analyses`, `agent_executions`, `approvals` (policy decisions), `audit_logs`, `connector_status`,
-`dead_letters`, `system_controls`. UUID primary keys, UTC timestamps, `Numeric` amounts, tokenised
+`dead_letters`, `system_controls`, `identity_links`, `sso_sign_ins`, `integration_clients`,
+`transaction_events`, `risk_policy_versions`. UUID primary keys, UTC timestamps, `Numeric` amounts, tokenised
 accounts. Migrations live in `backend/migrations`.

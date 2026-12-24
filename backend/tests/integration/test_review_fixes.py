@@ -55,6 +55,9 @@ async def test_analyst_cannot_override_someone_elses_decision(client: httpx.Asyn
     case = await case_for(client, analyst, data["account_token"])
     r = await client.post(f"{API}/cases/{case['id']}/disposition", json={"disposition": "CONFIRMED_SUSPICIOUS"}, headers=supervisor)
     assert r.status_code == 200
+    admin = await auth_headers(client, "admin@finflow.demo")  # a second person is needed even for a supervisor's decision
+    r = await client.post(f"{API}/cases/{case['id']}/disposition/approvals/{r.json()['approval_id']}", json={"decision": "approve"}, headers=admin)
+    assert r.status_code == 200 and r.json()["status"] == "VERIFIED"
     r = await client.post(f"{API}/cases/{case['id']}/disposition", json={"disposition": "FALSE_POSITIVE"}, headers=analyst)
     assert r.status_code == 403
 
@@ -128,7 +131,8 @@ async def test_export_returns_blob_key_not_host_path(client: httpx.AsyncClient, 
     data = await replay(client, analyst, "normal_activity")
     case = await case_for(client, analyst, data["account_token"])
     r = (await client.post(f"{API}/cases/{case['id']}/export", headers=supervisor)).json()
-    assert r["location"] == f"cases/{case['case_ref']}/evidence-packet.json"
+    assert r["location"].startswith(f"cases/{case['case_ref']}/evidence-packet-") and r["location"].endswith(".json")
+    assert "/" not in r["location"].split(f"cases/{case['case_ref']}/", 1)[1]  # a logical key, no host path
 
 
 # ---------------------------------------------------------------- agent interactions

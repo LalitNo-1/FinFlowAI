@@ -10,7 +10,7 @@ investigation and make the decision.
 > irreversible financial decisions. A deterministic policy gateway authorises every action; the model
 > only proposes and explains. Humans decide.
 
-All data in this repository is **synthetic**. Account numbers are tokenised; no PAN/CVV is ever stored.
+No customer data is included; test and demo data is **synthetic**. Account numbers are tokenised; no PAN/CVV is ever stored.
 
 ---
 
@@ -32,24 +32,27 @@ docker compose up -d --build
 | API + OpenAPI docs (local only) | http://localhost:8010/api/docs |
 | PostgreSQL | `localhost:5433` (finflow / finflow) |
 
-On first start the backend applies migrations, seeds the synthetic dataset and investigates the seeded
-alerts. Sign in with a demo account (password `FinFlow!Demo1`, shown on the login page):
+FinFlow starts empty: no accounts, customers or cases. Create the first administrator (you are asked for a
+password of at least 12 characters):
 
-| Role | Email | Can |
-|------|-------|-----|
-| Analyst | analyst@finflow.demo | investigate, replay scenarios, decide cases assigned to them |
-| Supervisor | supervisor@finflow.demo | + assign, override, decide escalated cases, reconcile, kill switch / queue pause, audit |
-| Auditor | auditor@finflow.demo | read-only + Audit Center |
-| Admin | admin@finflow.demo | everything, incl. connector fault injection |
+```bash
+docker compose exec backend python -m app.manage_users add --email you@example.com --name "Your Name" --role ADMIN --password
+```
 
-Then follow the [demo script](docs/demo.md) — the whole flow is UI-driven, starting with
-**Alerts → Replay scenario → "$890 electronics purchase"**.
+Roles: `ANALYST` (investigate, decide assigned cases), `SUPERVISOR` (+ assign, override, reconcile, kill
+switch, audit), `AUDITOR` (read-only + audit), `ADMIN` (everything).
 
-Verify the running stack end to end:
+### Optional demo mode
+
+Set `SEED_ON_START=true` in `.env` **before the first start** and run `docker compose up -d --build`. This loads a synthetic
+dataset, lists the demo accounts on the sign-in page and enables **Alerts → Replay scenario**. Follow the
+[demo script](docs/demo.md), or verify the running demo stack end to end:
 
 ```bash
 python3 scripts/e2e_smoke.py
 ```
+
+Never turn demo mode on in production.
 
 Compose requires `JWT_SECRET` (the copied `.env` has a local placeholder; `openssl rand -hex 32` is
 better). Ports are bound to `127.0.0.1` only. Ports already in use? Set `FRONTEND_HOST_PORT`,
@@ -69,9 +72,14 @@ Risk engine ─► event envelope ─► intake (validate · dedupe · dead-lett
   Case awaiting analyst review ─► analyst disposition (policy-checked, verified) ─► audit trail
 ```
 
-* **Deterministic where it matters** — correlation, risk scoring (`rules-2026.12-v1`) and policy
+* **Deterministic where it matters** — correlation, risk scoring (versioned, `rules-2026.12-v2` by default) and policy
   (`policy-2026.12-v1`) are rules, not model output. The LLM writes the explanation and competing
   hypotheses under a strict JSON schema and cannot change the score.
+* **Two people for the serious call** — "confirmed suspicious" takes effect only after a different supervisor or
+  admin approves it.
+* **Raw transactions or alerts** — a bank system can send plain transactions; the platform works out the risk
+  signals from the account's history and raises the alerts itself.
+* **Organisation sign-in** — Microsoft Entra ID for real deployments; demo accounts are for local use.
 * **Evidence-backed** — every evidence record cites its source system and record id; unavailable data
   is marked unknown, never fabricated.
 * **Exactly-once outcomes** — idempotency keys on cases and dispositions, reconcile-before-retry on
@@ -93,7 +101,8 @@ backend/            FastAPI · SQLAlchemy 2 (async) · Alembic · LangGraph · p
   app/adapters/     local queue/blob ↔ Azure Service Bus/Blob, Key Vault, App Insights
   app/services/     intake, dispatch, case operations, audit, metrics, controls
   app/seed/         synthetic dataset and replay scenarios
-  tests/            unit · integration · e2e (248 tests)
+  evaluation/       labelled synthetic payments and the accuracy report
+  tests/            unit · integration · e2e
 frontend/           React 18 · TypeScript · Vite · Tailwind · TanStack Query · Recharts
 infrastructure/
   bicep/            main.bicep + modules (Container Apps, Postgres, Service Bus, Storage, Key Vault, ACR, monitoring)
@@ -123,6 +132,12 @@ Frontend (Node 20+), with the Vite dev server proxying `/api` to `localhost:8010
 
 ```bash
 cd frontend && npm install && npm run dev
+```
+
+Detection accuracy on labelled synthetic payments:
+
+```bash
+cd backend && .venv/bin/python -m evaluation.run
 ```
 
 See [docs/testing.md](docs/testing.md) for the test matrix and acceptance gates.

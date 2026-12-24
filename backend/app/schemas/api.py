@@ -130,6 +130,7 @@ class CaseListItem(ORM):
     disposition: str | None
     verification_status: str | None
     is_historical: bool
+    pending_approval: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -166,6 +167,7 @@ class RiskAnalysisOut(ORM):
     llm_provider: str
     llm_model: str | None
     llm_output_valid: bool
+    evidence_snapshot: list[dict[str, Any]] | None = None
     created_at: datetime
 
 
@@ -177,7 +179,18 @@ class ApprovalOut(ORM):
     reason: str | None
     policy_version: str
     decided_at: datetime | None
+    expires_at: datetime | None = None
     created_at: datetime
+
+
+class PendingDisposition(BaseModel):
+    approval_id: uuid.UUID
+    disposition: str
+    note: str | None
+    proposed_by_id: uuid.UUID
+    proposed_by: str
+    proposed_at: datetime
+    expires_at: datetime
 
 
 class ExecutionOut(ORM):
@@ -226,6 +239,8 @@ class CaseDetail(CaseListItem):
     disposition_note: str | None
     disposition_by_name: str | None = None
     disposition_at: datetime | None
+    disposition_approved_by_name: str | None = None
+    pending_disposition: PendingDisposition | None = None
     policy_version: str | None
     verification_detail: dict[str, Any] | None
     status_history: list[dict[str, Any]]
@@ -259,6 +274,11 @@ class DispositionRequest(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class DispositionApprovalRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
 class ActionRequest(BaseModel):
     action_type: str = Field(min_length=2, max_length=60, pattern=r"^[A-Za-z_]+$")
     reason: str | None = Field(default=None, max_length=1000)
@@ -273,6 +293,8 @@ class OperationResponse(BaseModel):
     reconciled: bool = False
     attempts: int = 1
     idempotent_replay: bool = False
+    pending_approval: bool = False
+    approval_id: uuid.UUID | None = None
 
 
 class InvestigateResponse(BaseModel):

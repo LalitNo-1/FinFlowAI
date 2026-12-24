@@ -2,17 +2,18 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const badgeVariants = cva("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide ring-1 ring-inset whitespace-nowrap", {
+/** Status as plain words with a small square marker. The words carry the meaning; colour only helps scanning. */
+const badgeVariants = cva("inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium before:h-1.5 before:w-1.5 before:shrink-0 before:content-['']", {
   variants: {
     tone: {
-      neutral: "bg-slate-50 text-slate-600 ring-slate-200",
-      blue: "bg-brand-50 text-brand-700 ring-brand-200",
-      navy: "bg-navy-900 text-white ring-navy-900",
-      green: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-      amber: "bg-amber-50 text-amber-800 ring-amber-200",
-      orange: "bg-orange-50 text-orange-700 ring-orange-200",
-      red: "bg-red-50 text-red-700 ring-red-200",
-      violet: "bg-violet-50 text-violet-700 ring-violet-200",
+      neutral: "text-ink-muted before:bg-ink-faint",
+      blue: "text-steel-700 before:bg-steel-500",
+      navy: "text-ink before:bg-ink",
+      green: "text-emerald-700 before:bg-emerald-500",
+      amber: "text-amber-700 before:bg-amber-500",
+      orange: "text-orange-700 before:bg-orange-500",
+      red: "text-red-700 before:bg-red-500",
+      violet: "text-ink-muted before:bg-steel-200",
     },
   },
   defaultVariants: { tone: "neutral" },

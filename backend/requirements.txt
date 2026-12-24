@@ -11,7 +11,7 @@ langgraph==0.4.3
 langgraph-checkpoint==2.0.25
 langgraph-checkpoint-postgres==2.0.21
 openai==1.78.1
-PyJWT==2.10.1
+PyJWT[crypto]==2.10.1
 bcrypt==4.3.0
 httpx==0.28.1
 python-json-logger==3.3.0

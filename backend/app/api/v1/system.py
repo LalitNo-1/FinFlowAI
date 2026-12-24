@@ -15,6 +15,7 @@ from app.database.base import utcnow
 from app.llm.provider import get_llm_provider
 from app.models import ConnectorStatus, User
 from app.models.enums import AlertInvestigationStatus, AuditResult, ConnectorHealth, FailureMode
+from app.policies.risk_policy import active_policy
 from app.schemas.api import ConnectorFaultRequest, ConnectorOut, ControlRequest
 from app.services import controls
 from app.services.audit import Actor, record_audit
@@ -37,36 +38,37 @@ async def health(db: DB) -> dict[str, Any]:
 
 
 @router.get("/system/info", summary="Platform configuration (authenticated)", dependencies=[Depends(require(Permission.VIEW_CONNECTORS))])
-async def system_info() -> dict[str, Any]:
+async def system_info(db: DB) -> dict[str, Any]:
     s = get_settings()
     return {"environment": s.environment, "profile": s.profile, "llm_provider": get_llm_provider().name,
-            "queue_backend": s.queue_backend, "checkpointer": s.checkpointer, "policy_version": s.policy_version}
+            "queue_backend": s.queue_backend, "checkpointer": s.checkpointer, "policy_version": s.policy_version,
+            "risk_policy_version": (await active_policy(db)).version}
 
 
 @router.get("/connectors/status", response_model=list[ConnectorOut], dependencies=[Depends(require(Permission.VIEW_CONNECTORS))])
 async def connector_status(db: DB) -> list[ConnectorOut]:
-    rows = {r.connector_name: r for r in (await db.execute(select(ConnectorStatus))).scalars().all()}
-    # Live probes for real dependencies.
+    """Read-only: live probe results are merged into the response, never written back (a GET changes nothing)."""
+    rows = {r.connector_name: ConnectorOut.model_validate(r) for r in (await db.execute(select(ConnectorStatus))).scalars().all()}
+    now = utcnow()
     pg = rows.get("postgresql")
     if pg:
         t0 = time.perf_counter()
         try:
             await db.execute(text("SELECT 1"))
-            pg.status, pg.last_error = ConnectorHealth.HEALTHY.value, None
+            pg_status, pg_error = ConnectorHealth.HEALTHY.value, None
         except Exception as exc:  # noqa: BLE001
-            pg.status, pg.last_error = ConnectorHealth.DOWN.value, type(exc).__name__
-        pg.latency_ms, pg.last_checked_at = int((time.perf_counter() - t0) * 1000), utcnow()
+            pg_status, pg_error = ConnectorHealth.DOWN.value, type(exc).__name__
+        rows["postgresql"] = pg.model_copy(update={"status": pg_status, "last_error": pg_error, "last_checked_at": now,
+                                                   "latency_ms": int((time.perf_counter() - t0) * 1000)})
     llm = rows.get("llm_provider")
     if llm:
         provider = get_llm_provider()
-        llm.display_name = f"LLM Provider ({provider.name})"
-        llm.is_mock = provider.name == "mock"
-        llm.last_checked_at = utcnow()
+        update: dict[str, Any] = {"display_name": f"LLM Provider ({provider.name})", "is_mock": provider.name == "mock", "last_checked_at": now}
         if llm.failure_mode == FailureMode.NONE.value:
-            llm.status = ConnectorHealth.HEALTHY.value
-    await db.commit()
+            update["status"] = ConnectorHealth.HEALTHY.value
+        rows["llm_provider"] = llm.model_copy(update=update)
     order = ["risk_feed", "transaction_api", "merchant_api", "device_intel_api", "case_management_api", "postgresql", "llm_provider"]
-    return [ConnectorOut.model_validate(rows[k]) for k in order if k in rows]
+    return [rows[k] for k in order if k in rows]
 
 
 @router.post("/connectors/{name}/fault", response_model=ConnectorOut, summary="Inject a connector fault (demo / resilience testing)")

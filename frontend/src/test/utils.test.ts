@@ -10,6 +10,8 @@ describe("formatting utils", () => {
     expect(pct("0.60")).toBe("60%");
     expect(duration(420)).toBe("420 ms");
     expect(duration(1500)).toBe("1.5 s");
+    expect(duration(90_000)).toBe("1.5 min");
+    expect(duration(18_391_900)).toBe("5.1 h");
   });
   it("humanizes enum values", () => {
     expect(humanize("NEEDS_FURTHER_INVESTIGATION")).toBe("Needs further investigation");

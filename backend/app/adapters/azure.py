@@ -17,6 +17,7 @@ KEYVAULT_SECRETS = {
     "JWT_SECRET": "finflow-jwt-secret",
     "DATABASE_URL": "finflow-database-url",
     "AZURE_OPENAI_API_KEY": "finflow-azure-openai-key",
+    "ENTRA_CLIENT_SECRET": "finflow-entra-client-secret",
 }
 
 

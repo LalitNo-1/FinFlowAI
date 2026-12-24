@@ -4,15 +4,15 @@
 
 @layer base {
   html, body, #root { height: 100%; }
-  body {
-    @apply bg-surface-muted text-ink antialiased;
-    font-feature-settings: "cv11", "ss01";
-  }
+  html { color-scheme: dark; accent-color: #d9621b; }
+  body { @apply bg-[#060505] text-ink antialiased; }
+  h1, h2 { font-stretch: 112%; }
+  a:focus-visible, button:focus-visible { outline: 2px solid #d9621b; outline-offset: 2px; }
   .tabular { font-variant-numeric: tabular-nums; }
-  ::selection { @apply bg-brand-100; }
+  ::selection { background: #bf4f0f; color: #fff; }
 }
 
 @layer components {
-  .label-xs { @apply text-2xs font-semibold uppercase tracking-wider text-ink-faint; }
+  .label-xs { @apply text-xs text-ink-faint; }
   .mono { @apply font-mono text-[0.8125rem]; }
 }

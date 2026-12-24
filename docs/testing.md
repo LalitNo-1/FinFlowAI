@@ -38,6 +38,11 @@ stack + `e2e_smoke.py`.
 | `tests/unit/test_llm_azure_provider.py` | Azure OpenAI provider contract with a fake client: request shape, delimiter escaping, invalid/verdict/extra-field output rejected, transport failure → fallback |
 | `tests/integration/test_production_readiness.py` | failure after case creation escalates; replayed verification; idempotent escalation; duplicate-event re-dispatch; stale sweeper; held-run message kept; submitted-alert isolation; every committed case write audited (incl. timeout-after-write); injected text never sent to the model; contradicting narrative rejected |
 | `tests/unit/test_injection_and_grounding.py` | obfuscated/encoded/social-engineering injection detected; no false positives on ordinary source text; trusted/untrusted prompt split; verdict checks on every model field; NEW_DEVICE honest when history is unavailable |
+| `tests/integration/test_go_live_fixes.py` | go-live fixes: case audit needs view_audit, auditors cannot export, exports never overwrite and carry every analysis version, frozen evidence per analysis, dead-letter replay and rejected-token auditing, read-only connector status, database-backed login lockout, update receipts survive pruning (updates and escalations), one policy decision per retried disposition, jittered capped backoff, no nested write retries |
+| `tests/integration/test_entra_sign_in.py` | organisation sign-in against a simulated Microsoft endpoint: forged, replayed and mismatched sign-ins refused |
+| `tests/integration/test_dual_control.py` | second-person approval: self-approval, expiry, changed case, simultaneous approvals, retries |
+| `tests/integration/test_transaction_feed.py` | raw feed: credentials, validation, duplicates, signals, outbox recovery, customer reports |
+| `tests/integration/test_risk_policies.py` | drafts, publishing by a second person, immutability, effect on scoring |
 | `tests/unit/test_hardening.py` | JWT required claims / audience / issuer, insecure-secret refusal, login throttle, PAN in JSON keys, prompt delimiter escaping, error-message redaction |
 | `tests/e2e/test_demo_flow.py` | the full demo lifecycle through the API |
 | `frontend/src/test` | formatting utils, status components, API client (auth header, error envelope, 401 handling, non-JSON errors, dead-letter replay) |
@@ -72,9 +77,22 @@ Also: kill switch pause/resume, no raw card data stored, connector health reflec
 | Evidence source-linked | S1 asserts every record has `source_system` + `source_record_id`, and every indicator cites existing evidence refs |
 | Analyst override always available | `test_s6_disposition_idempotent_and_override` |
 
-## Current results (2026-12-08)
+## Current results (2026-12-23)
 
-* Backend: **248 passed** on SQLite and **248 passed** on PostgreSQL 16 (repeated runs); ruff clean;
-  `alembic upgrade head` / downgrade / `alembic check` clean on PostgreSQL (migrations 0001–0003).
-* Frontend: typecheck clean, **13 passed**, production build OK.
+* Backend: **314 passed** on PostgreSQL 16; **313 passed, 1 skipped** on SQLite (parallel batches need PostgreSQL); ruff
+  clean; migrations 0001–0005 upgrade, downgrade and `alembic check` clean on PostgreSQL.
+* Frontend: typecheck clean, **19 passed**, production build OK.
 * `scripts/e2e_smoke.py` against `docker compose`: all checks passed.
+
+## Detection accuracy
+
+`python -m evaluation.run` sends labelled synthetic payments through the real feed and rules.
+
+| 377 synthetic payments | Precision | Recall | False-positive rate |
+|---|---:|---:|---:|
+| Rules only | 76.7% | 71.7% | 3.0% |
+| After customer reports | 78.3% | 78.3% | 3.0% |
+
+The same author wrote these payments and the rules, so the numbers show that the rules behave as intended and catch
+regressions. They do **not** predict performance on real customers; that needs a bank's own labelled history. Known
+weak spots: small card-testing payments, fraud that looks like normal spending, and large purchases on a new phone.

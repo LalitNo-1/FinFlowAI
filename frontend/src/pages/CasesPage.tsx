@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { dateTime, maskToken, money } from "@/lib/utils";
 
 const STATUS_OPTS = [
-  { value: "AWAITING_APPROVAL", label: "Awaiting review" }, { value: "ESCALATED", label: "Escalated" }, { value: "VERIFIED", label: "Verified" },
+  { value: "SECOND_APPROVAL", label: "Needs second approval" }, { value: "AWAITING_APPROVAL", label: "Awaiting review" }, { value: "ESCALATED", label: "Escalated" }, { value: "VERIFIED", label: "Verified" },
   { value: "PLANNED", label: "Planned" }, { value: "EXECUTING", label: "Executing" }, { value: "VALIDATED", label: "Validated" }, { value: "RECEIVED", label: "Received" },
 ];
 const RANGE_OPTS = [{ value: "1", label: "Last 24 hours" }, { value: "7", label: "Last 7 days" }, { value: "30", label: "Last 30 days" }];
@@ -37,8 +37,9 @@ export default function CasesPage() {
   const cases = useQuery({
     queryKey: ["cases", params],
     queryFn: () => {
-      const { range: r, ...rest } = params;
-      return api.cases({ ...rest, date_from: r ? new Date(Date.now() - Number(r) * 86400000).toISOString() : undefined });
+      const { range: r, status: st, ...rest } = params;
+      const second = st === "SECOND_APPROVAL"; // a flag on the case, not one of its statuses
+      return api.cases({ ...rest, status: second ? "" : st, pending_approval: second || undefined, date_from: r ? new Date(Date.now() - Number(r) * 86400000).toISOString() : undefined });
     },
     placeholderData: keepPreviousData, refetchInterval: 5000,
   });
@@ -69,11 +70,11 @@ export default function CasesPage() {
             <SortTH label="Amount" field="total_amount" sort={sort} onSort={setSort} className="text-right" />
             <TH>Customer token</TH>
             <SortTH label="Risk score" field="risk_score" sort={sort} onSort={setSort} />
+            <SortTH label="Status" field="status" sort={sort} onSort={setSort} />
             <TH className="text-center">Alerts</TH>
             <SortTH label="Evidence" field="evidence_completeness" sort={sort} onSort={setSort} />
             <TH>Analyst</TH>
             <SortTH label="Priority" field="priority" sort={sort} onSort={setSort} />
-            <SortTH label="Status" field="status" sort={sort} onSort={setSort} />
             <TH>Disposition</TH>
             <SortTH label="Created" field="created_at" sort={sort} onSort={setSort} />
           </tr></THead>
@@ -84,11 +85,11 @@ export default function CasesPage() {
                 <TD className="text-right tabular">{money(c.total_amount, c.currency)}</TD>
                 <TD className="mono text-ink-muted" title={c.account_token}>{maskToken(c.account_token)}</TD>
                 <TD><div className="flex items-center gap-2"><RiskScore score={c.risk_score} level={c.risk_level} /><RiskBadge level={c.risk_level} /></div></TD>
+                <TD><CaseStatusBadge status={c.status} />{c.pending_approval && <Badge tone="amber" className="mt-0.5">Needs second approval</Badge>}</TD>
                 <TD className="text-center tabular">{c.alert_count}</TD>
                 <TD><CompletenessBar value={c.evidence_completeness} complete={c.is_evidence_complete} /></TD>
                 <TD className="text-ink-muted">{c.assignee_name ?? <span className="text-ink-faint">Unassigned</span>}</TD>
                 <TD><RiskBadge level={c.priority} /></TD>
-                <TD><CaseStatusBadge status={c.status} /></TD>
                 <TD><DispositionBadge value={c.disposition} /></TD>
                 <TD className="text-ink-muted tabular">{dateTime(c.created_at)}</TD>
               </TR>

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 import pytest
@@ -13,7 +14,7 @@ from app.core.login_throttle import LoginThrottle
 from app.core.security import JWT_AUDIENCE, JWT_ISSUER, decode_access_token
 from app.llm.provider import _json_for_prompt
 from app.orchestration.graph import safe_error
-from app.schemas.events import _contains_pan
+from app.schemas.events import contains_pan
 
 
 def _token(**claims: object) -> str:
@@ -46,19 +47,24 @@ def test_default_or_short_jwt_secret_refused_outside_local(env: str, profile: st
     Settings(environment=env, FINFLOW_PROFILE=profile, jwt_secret="a" * 64)  # type: ignore[call-arg]
 
 
-def test_login_throttle_locks_after_repeated_failures() -> None:
+async def test_login_throttle_locks_after_repeated_failures(sf: Any) -> None:
     t = LoginThrottle(max_failures=3, window=60, lockout=60)
-    for _ in range(3):
-        assert t.retry_after("a@x") == 0
-        t.failure("a@x")
-    assert t.retry_after("a@x") > 0
-    assert t.retry_after("b@x") == 0  # per account
-    t.reset()
-    assert t.retry_after("a@x") == 0
+    async with sf() as db:
+        for _ in range(3):
+            assert await t.retry_after(db, "a@x") == 0
+            await t.failure(db, "a@x")
+        await db.commit()
+    # A different session (as another API replica would use) sees the same lockout: state is shared.
+    async with sf() as db:
+        assert await t.retry_after(db, "A@X") > 0
+        assert await t.retry_after(db, "b@x") == 0  # per account
+        await t.success(db, "a@x")
+        await db.commit()
+        assert await t.retry_after(db, "a@x") == 0
 
 
 def test_pan_in_json_key_detected_and_redacted() -> None:
-    assert _contains_pan({"payload": {"4111111111111111": "x"}})
+    assert contains_pan({"payload": {"4111111111111111": "x"}})
     out = redact({"4111111111111111": "v"})
     assert "4111111111111111" not in str(out)
 

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Bot, GitBranch } from "lucide-react";
 import { api } from "@/services/api";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,34 +39,32 @@ export default function AgentsPage() {
     <div>
       <PageHeader title="Agent monitoring" description="Five specialised agents orchestrated by a LangGraph supervisor. Each step is persisted with inputs, outputs, duration, retries and errors." />
       {summary.error && <div className="mb-4"><ErrorNote error={summary.error} /></div>}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {summary.isLoading && Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-32" />)}
         {summary.data?.map((s) => (
           <Card key={s.agent_name} role="button" tabIndex={0} aria-pressed={agent === s.agent_name}
-            className={"cursor-pointer p-4 transition-colors hover:border-brand-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 " + (agent === s.agent_name ? "border-brand-500" : "")}
+            className={"flex cursor-pointer flex-col transition-colors hover:border-ink-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 " + (agent === s.agent_name ? "border-brand-500" : "")}
             onClick={() => { setAgent(s.agent_name === agent ? "" : s.agent_name); setPage(1); }}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setAgent(s.agent_name === agent ? "" : s.agent_name); setPage(1); } }}>
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-navy-900 p-1.5">{s.agent_name.includes("Supervisor") ? <GitBranch className="h-3.5 w-3.5 text-white" /> : <Bot className="h-3.5 w-3.5 text-white" />}</span>
-                <span className="text-sm font-semibold text-ink">{s.agent_name}</span>
+            <div className="flex-1 px-5 pb-4 pt-4">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="text-[0.9375rem] font-semibold leading-5 text-ink">{s.agent_name}</h3>
+                {s.last_status && <ExecStatusBadge status={s.last_status} />}
               </div>
-              {s.last_status && <ExecStatusBadge status={s.last_status} />}
+              <p className="mt-1.5 text-xs leading-5 text-ink-muted">{ROLES[s.agent_name]}</p>
+              <p className="mt-1 text-xs text-ink-faint">Last run {relative(s.last_execution_at)}</p>
             </div>
-            <p className="mt-2 text-xs text-ink-muted">{ROLES[s.agent_name]}</p>
-            <div className="mt-3 grid grid-cols-4 gap-2 text-xs">
-              <div><div className="label-xs">Runs</div><div className="font-semibold tabular">{s.executions}</div></div>
-              <div><div className="label-xs">Avg</div><div className="font-semibold tabular">{duration(Math.round(s.avg_duration_ms))}</div></div>
-              <div><div className="label-xs">Failed</div><div className="font-semibold tabular">{s.by_status.FAILED ?? 0}</div></div>
-              <div><div className="label-xs">Retries</div><div className="font-semibold tabular">{s.total_retries}</div></div>
-            </div>
-            <div className="mt-2 text-2xs text-ink-faint">Last run {relative(s.last_execution_at)}</div>
+            <dl className="grid grid-cols-4 divide-x divide-border border-t border-border">
+              {[["Runs", s.executions], ["Average", duration(Math.round(s.avg_duration_ms))], ["Failed", s.by_status.FAILED ?? 0], ["Retries", s.total_retries]].map(([k, v]) => (
+                <div key={k} className="px-3 py-2.5 first:pl-5"><dt className="text-xs text-ink-faint">{k}</dt><dd className="tabular mt-0.5 text-sm font-semibold text-ink">{v}</dd></div>
+              ))}
+            </dl>
           </Card>
         ))}
       </div>
 
       <Card className="mt-4">
-        <CardHeader>
+        <CardHeader className="flex-wrap items-center">
           <CardTitle>Execution log</CardTitle>
           <div className="flex gap-2">
             <Select value={agent} onChange={(v) => { setAgent(v); setPage(1); }} allLabel="All agents" placeholder="Agent" options={Object.keys(ROLES).map((a) => ({ value: a, label: a }))} />

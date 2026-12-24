@@ -5,6 +5,8 @@ Time: ~10 minutes. All data is synthetic.
 
 ## 0. Start
 
+The demo needs an empty database and demo mode: set `SEED_ON_START=true` in `.env` first.
+
 ```bash
 docker compose up -d --build
 ```
@@ -57,14 +59,16 @@ The table filters to the new account. Within a second or two:
 ## 4. Decide
 
 In **Analyst decision**, choose **Confirmed suspicious**, add a note, **Record disposition**.
-The status moves to **Verified**; the decision shows who/when; the button becomes **Override
+The decision now shows **Waiting for approval** and the case has not changed. Sign in as the supervisor, open the case
+(filter the queue by **Needs second approval**) and **Approve**.
+The status moves to **Verified**; the decision shows who decided, who approved and when; the button becomes **Override
 disposition** (analyst override is always available).
 
 ## 5. Agent monitoring and audit
 
-* **Agent Monitoring** — per-agent cards and the execution log; click a row for inputs/outputs and the
+* **Agents** — per-agent cards and the execution log; click a row for inputs/outputs and the
   whole workflow run.
-* **Audit Center** (sign in as supervisor/auditor/admin) — `DISPOSITION_RECORDED` by Avery Analyst,
+* **Audit** (sign in as supervisor/auditor/admin) — `DISPOSITION_RECORDED` by Avery Analyst,
   `CASE_UPDATE_VERIFIED` by the Safety & Verification Agent, `POLICY_BLOCKED` entries, `ALERT_RECEIVED`…
   each with previous/new state and correlation id. Analysts get "no access" here (RBAC is enforced
   server-side too).
@@ -80,7 +84,7 @@ Sign in as **admin@finflow.demo** (same password).
 | Missing evidence | Replay **Missing evidence** | case marked *evidence incomplete* (60%), gaps listed, nothing fabricated |
 | Prompt injection | Replay **Prompt injection in merchant data** | merchant text instructing the AI to freeze the account is neutralised; flagged in the analysis; no action taken |
 | Low risk | Replay **Low-risk single alert** | LOW case |
-| Connector down | Connector Health → Merchant API → *Down*, then replay | evidence incomplete; merchant marked unavailable; still a case for review |
+| Connector down | Connectors → Merchant API → *Down*, then replay | evidence incomplete; merchant marked unavailable; still a case for review |
 | Ambiguous write | Case Management API → *Timeout after write*, then record a disposition | write reconciled against authoritative state, no duplicate update |
 | Lost write | Case Management API → *Lost write (verify mismatch)*, then replay a scenario | the agent's read-back verification fails → case **Escalated** with `CASE_VERIFICATION_FAILED` for a human |
 | Kill switch | Engage kill switch, replay | alerts held as *Paused*; release → processed |

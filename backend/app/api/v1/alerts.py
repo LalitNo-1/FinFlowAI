@@ -10,10 +10,12 @@ from sqlalchemy import func, or_, select, update
 from app.api.deps import DB, PageParams, require
 from app.api.sorting import SEVERITY_ORDER, rank  # noqa: E402
 from app.api.v1.serializers import alert_out, alert_query
+from app.core.config import get_settings
 from app.core.errors import NotFoundError, ValidationFailed
 from app.core.security import Permission
 from app.database.session import get_session_factory
 from app.models import DeadLetter, RiskAlert, Transaction
+from app.models.enums import AuditResult
 from app.schemas.api import AlertDetail, AlertOut, IngestResponse, Page, ReplayRequest, ReplayResponse
 from app.seed.scenarios import SCENARIOS, build_scenario
 from app.services.audit import Actor, record_audit
@@ -64,6 +66,8 @@ async def list_alerts(
 
 @router.get("/scenarios", dependencies=[Depends(require(Permission.VIEW_ALERTS))], summary="Available synthetic replay scenarios")
 async def scenarios() -> list[dict[str, str]]:
+    if not get_settings().seed_on_start:
+        return []
     return [{"key": k, **v} for k, v in SCENARIOS.items()]
 
 
@@ -116,6 +120,8 @@ async def create_alert(db: DB, user: Annotated[Any, Depends(require(Permission.I
 async def replay(body: ReplayRequest, db: DB, user: Annotated[Any, Depends(require(Permission.REPLAY_ALERTS))]) -> ReplayResponse:
     actor = Actor.user(user)
     if body.scenario:
+        if not get_settings().seed_on_start:
+            raise ValidationFailed("Synthetic scenarios are available only when demo data is turned on")
         sc = await build_scenario(db, body.scenario)
         await record_audit(db, actor=actor, action="SCENARIO_REPLAYED", entity_type="scenario", entity_id=body.scenario,
                            detail={"account_token": sc.account_token, "events": len(sc.events), "transactions": sc.transaction_refs})
@@ -147,7 +153,11 @@ async def replay(body: ReplayRequest, db: DB, user: Annotated[Any, Depends(requi
         rows = (await db.execute(select(DeadLetter).where(DeadLetter.id.in_(body.dead_letter_ids),
                                                           DeadLetter.replayed.is_(False)))).scalars().all()
         pending = [(d.id, d.reason, dict(d.payload or {})) for d in rows]
+        await record_audit(db, actor=actor, action="DEAD_LETTERS_REPLAY_REQUESTED", entity_type="dead_letter",
+                           detail={"requested": [str(i) for i in body.dead_letter_ids], "eligible": [str(p[0]) for p in pending]})
+        await db.commit()
         ids, acc, dup, rej = [], 0, 0, 0
+        outcomes: list[dict[str, Any]] = []
         for dl_id, reason, payload in pending:
             if reason == "WORKFLOW_VALIDATION_FAILED" and payload.get("alert_id"):
                 # The event itself was stored; the workflow rejected it. Re-run the investigation for that alert.
@@ -156,6 +166,7 @@ async def replay(body: ReplayRequest, db: DB, user: Annotated[Any, Depends(requi
                 await db.commit()
                 ids.append(uuid.UUID(str(payload["alert_id"])))
                 acc += 1
+                outcomes.append({"dead_letter_id": str(dl_id), "outcome": "INVESTIGATION_REDISPATCHED", "alert_id": str(payload["alert_id"])})
                 continue
             try:
                 # The payload was stored by the platform (from the original feed), so its source label is trusted.
@@ -166,12 +177,19 @@ async def replay(body: ReplayRequest, db: DB, user: Annotated[Any, Depends(requi
                 await db.execute(update(DeadLetter).where(DeadLetter.id == dl_id).values(errors=(exc.details or {}).get("errors", [])))
                 await db.commit()
                 rej += 1
+                outcomes.append({"dead_letter_id": str(dl_id), "outcome": "REJECTED_AGAIN"})
                 continue
             await db.execute(update(DeadLetter).where(DeadLetter.id == dl_id).values(replayed=True))
             await db.commit()
             ids.append(r.alert_id)
             dup += int(r.duplicate_event)
             acc += int(not r.duplicate_event)
+            outcomes.append({"dead_letter_id": str(dl_id), "outcome": "DUPLICATE" if r.duplicate_event else "ACCEPTED",
+                             "alert_id": str(r.alert_id) if r.alert_id else None})
+        await record_audit(db, actor=actor, action="DEAD_LETTERS_REPLAYED", entity_type="dead_letter",
+                           result=AuditResult.SUCCESS if rej == 0 else AuditResult.FAILURE,
+                           detail={"accepted": acc, "duplicates": dup, "rejected": rej, "outcomes": outcomes})
+        await db.commit()
         return ReplayResponse(mode="dead_letters", submitted=len(body.dead_letter_ids), accepted=acc, duplicate_events=dup,
                               rejected=rej, alert_ids=ids)
     raise ValidationFailed("Provide one of: scenario, alert_ids, dead_letter_ids")

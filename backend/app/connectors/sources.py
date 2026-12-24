@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connectors.base import BaseConnector
@@ -50,13 +50,22 @@ class MerchantAPI(BaseConnector):
 
 class DeviceIntelAPI(BaseConnector):
     name = "device_intel_api"
-    allowed_operations = frozenset({"get_device"})
+    allowed_operations = frozenset({"get_device", "count_accounts"})
 
     async def get_device(self, device_ref: str) -> Device | None:
         t = await self._begin("get_device")
         row = (await self.session.execute(select(Device).where(Device.device_ref == device_ref))).scalar_one_or_none()
         await self._end(t)
         return row
+
+    async def count_accounts(self, device_ref: str, until: datetime, lookback_days: int = 30) -> int:
+        """How many different accounts paid from this device recently."""
+        t = await self._begin("count_accounts")
+        n = (await self.session.execute(select(func.count(func.distinct(Transaction.account_token))).where(
+            Transaction.device_ref == device_ref, Transaction.occurred_at <= until,
+            Transaction.occurred_at >= until - timedelta(days=lookback_days)))).scalar_one()
+        await self._end(t)
+        return int(n)
 
 
 class CaseHistoryAPI(BaseConnector):

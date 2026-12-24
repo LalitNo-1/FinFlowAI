@@ -29,6 +29,12 @@ class GetDeviceInput(BaseModel):
     device_ref: str = Field(pattern=r"^DEV-[A-Z0-9-]+$")
 
 
+class DeviceAccountsInput(BaseModel):
+    device_ref: str = Field(pattern=r"^DEV-[A-Z0-9-]+$")
+    until: datetime
+    lookback_days: int = Field(default=30, ge=1, le=365)
+
+
 class AccountHistoryInput(BaseModel):
     account_token: str = Field(pattern=r"^tok_[a-z0-9]{8,40}$")
     before: datetime
@@ -63,6 +69,8 @@ TOOLS: dict[str, ToolSpec] = {
                  lambda s, i: TransactionAPI(s).get_account_history(i.account_token, i.before, i.lookback_days)),
         ToolSpec("merchant.get", "merchant_api", GetMerchantInput, lambda s, i: MerchantAPI(s).get_merchant(i.merchant_ref)),
         ToolSpec("device.get", "device_intel_api", GetDeviceInput, lambda s, i: DeviceIntelAPI(s).get_device(i.device_ref)),
+        ToolSpec("device.account_count", "device_intel_api", DeviceAccountsInput,
+                 lambda s, i: DeviceIntelAPI(s).count_accounts(i.device_ref, i.until, i.lookback_days)),
         ToolSpec("cases.prior_cases", "case_management_api", PriorCasesInput,
                  lambda s, i: CaseHistoryAPI(s).get_prior_cases(i.account_token, i.exclude_case_id)),
         ToolSpec("cases.prior_alerts", "case_management_api", PriorAlertsInput,

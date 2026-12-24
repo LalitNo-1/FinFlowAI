@@ -8,7 +8,7 @@ describe("status components", () => {
   });
   it("renders risk level as text, never colour alone", () => {
     render(<RiskBadge level="CRITICAL" />);
-    expect(screen.getByText("CRITICAL")).toBeInTheDocument();
+    expect(screen.getByText("Critical")).toBeInTheDocument();
   });
   it("renders the numeric score alongside the bar", () => {
     render(<RiskScore score={80} level="HIGH" />);

@@ -7,18 +7,27 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.base import AGENT_SAFETY, AgentContext
 from app.agents.case_orchestrator import CaseOrchestratorAgent, history
-from app.connectors.case_management import CaseManagementAPI, CaseSnapshot, WriteReceipt, write_with_reconciliation
+from app.connectors.case_management import (
+    CaseManagementAPI,
+    CaseSnapshot,
+    WriteReceipt,
+    applied_update_keys,
+    lock_case,
+    write_with_reconciliation,
+)
+from app.core.config import get_settings
 from app.core.errors import ConflictError, NotFoundError, PermissionDenied, PolicyViolation, ValidationFailed
-from app.core.security import Role
+from app.core.security import Permission, Role, has_permission
 from app.database.base import utcnow
 from app.models import Approval, InvestigationCase, RiskAlert, User
 from app.models.enums import ActorType, AlertInvestigationStatus, ApprovalStatus, AuditResult, CaseStatus, Disposition
@@ -43,6 +52,28 @@ class OperationResult(BaseModel):
     reconciled: bool = False
     attempts: int = 1
     idempotent_replay: bool = False
+    pending_approval: bool = False  # recorded as a proposal; nothing changes until a second person approves
+    approval_id: uuid.UUID | None = None
+
+
+DISPOSITION_APPROVAL = "DISPOSITION_APPROVAL"  # Approval.action_type of a dual-control proposal
+
+
+@dataclass
+class DispositionWrite:
+    """One authorised disposition, ready to be written."""
+
+    case_id: uuid.UUID
+    case_ref: str
+    version: int
+    correlation_id: uuid.UUID
+    prev: dict[str, Any]
+    disposition: Disposition
+    note: str | None
+    decided_by: User
+    approved_by: User | None
+    ikey: str
+    resuming: bool
 
 
 SUPERVISORY_ROLES = {Role.SUPERVISOR.value, Role.ADMIN.value}
@@ -96,14 +127,22 @@ def _key(*parts: Any) -> str:
     return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:40]
 
 
-async def _gate(session: AsyncSession, user: User, action: str, case: InvestigationCase | None, payload: dict[str, Any]) -> None:
+async def _gate(session: AsyncSession, user: User, action: str, case: InvestigationCase | None, payload: dict[str, Any],
+                key: str | None = None) -> None:
+    """Evaluate a human-requested action. With ``key`` (the operation's idempotency key), a client retry of the same
+    operation reuses the decision already recorded instead of adding a second approval row."""
     decision = get_policy_gateway().evaluate(action, actor_type=ActorType.USER, actor=user.full_name, role=Role(user.role))
-    session.add(Approval(
-        case_id=case.id if case else None, action_type=decision.action_type, proposed_by=user.full_name,
-        status=(ApprovalStatus.APPROVED if decision.allowed else ApprovalStatus.BLOCKED).value, reason=decision.reason,
-        policy_version=decision.policy_version, action_payload={**payload, "rule": decision.rule},
-        decided_by_id=user.id if decision.allowed else None, decided_at=utcnow(),
-    ))
+    approval_key = f"policy:{_key(key)}" if key else None  # fixed length whatever the client key
+    if approval_key and (await session.execute(select(Approval.id).where(Approval.idempotency_key == approval_key))).first():
+        if decision.allowed:
+            return  # already decided and recorded for this exact operation
+    else:
+        session.add(Approval(
+            case_id=case.id if case else None, action_type=decision.action_type, proposed_by=user.full_name,
+            status=(ApprovalStatus.APPROVED if decision.allowed else ApprovalStatus.BLOCKED).value, reason=decision.reason,
+            policy_version=decision.policy_version, action_payload={**payload, "rule": decision.rule},
+            decided_by_id=user.id if decision.allowed else None, decided_at=utcnow(), idempotency_key=approval_key,
+        ))
     await record_audit(session, actor=Actor.user(user), action="POLICY_ALLOWED" if decision.allowed else "POLICY_BLOCKED",
                        entity_type="action", entity_id=decision.action_type, case_id=case.id if case else None,
                        result=AuditResult.SUCCESS if decision.allowed else AuditResult.BLOCKED,
@@ -136,8 +175,6 @@ def _check(name: str, expected: Any, actual: Any) -> dict[str, Any]:
 
 async def record_disposition(sf: async_sessionmaker[AsyncSession], user: User, case_id: uuid.UUID, disposition: Disposition,
                              note: str | None, idempotency_key: str | None = None) -> OperationResult:
-    api = CaseManagementAPI(sf, actor=Actor.user(user))
-    actor = Actor.user(user)
     async with sf() as s:
         case = await s.get(InvestigationCase, case_id)
         if case is None:
@@ -146,7 +183,7 @@ async def record_disposition(sf: async_sessionmaker[AsyncSession], user: User, c
         # the version), but distinct from a later decision on the same case (previous decision timestamp).
         prior = case.disposition_at.isoformat() if case.disposition_at else "none"
         ikey = idempotency_key or _key("disposition", case.id, disposition.value, note or "", user.id, prior)
-        applied = (case.action_receipt or {}).get("applied_update_keys", [])
+        applied = await applied_update_keys(s, case)
         same_decision_in_effect = (
             idempotency_key is None and case.disposition == disposition.value and (case.disposition_note or None) == (note or None)
             and case.disposition_by_id == user.id and case.status == DISPOSITION_TARGET[disposition].value
@@ -158,12 +195,146 @@ async def record_disposition(sf: async_sessionmaker[AsyncSession], user: User, c
         # stuck in EXECUTING (which would block every other operation until reconciliation).
         resuming = case.status == CaseStatus.EXECUTING.value and f"{ikey}:executing" in applied
         await authorize_case_operation(s, user, case, "disposition", resuming=resuming)
-        await _gate(s, user, "RECORD_DISPOSITION", case, {"disposition": disposition.value})
-        prev = {"status": case.status, "disposition": case.disposition}
-        version = case.version
-        corr = case.correlation_id
-        case_ref = case.case_ref
+        await _gate(s, user, "RECORD_DISPOSITION", case, {"disposition": disposition.value}, key=ikey)
+        if disposition.value in get_settings().dual_control_dispositions:
+            return await _propose_disposition(s, user, case_id, disposition, note, ikey)
+        write = DispositionWrite(
+            case_id=case.id, case_ref=case.case_ref, version=case.version, correlation_id=case.correlation_id,
+            prev={"status": case.status, "disposition": case.disposition}, disposition=disposition, note=note, decided_by=user,
+            approved_by=None, ikey=ikey, resuming=resuming)
+    return await _apply_disposition(sf, write)
 
+
+def open_proposal_filter(now: Any) -> tuple[Any, ...]:
+    """SQL conditions for a proposal that can still be approved. Join/correlate with InvestigationCase."""
+    return (Approval.action_type == DISPOSITION_APPROVAL, Approval.status == ApprovalStatus.PENDING.value,
+            Approval.case_id == InvestigationCase.id, Approval.expires_at > now, Approval.case_version == InvestigationCase.version)
+
+
+async def _propose_disposition(s: AsyncSession, user: User, case_id: uuid.UUID, disposition: Disposition, note: str | None,
+                               ikey: str) -> OperationResult:
+    case = await lock_case(s, case_id)  # serialises proposals, so a case never has two open ones
+    assert case is not None
+    now = utcnow()
+    proposals = (await s.execute(select(Approval).where(
+        Approval.case_id == case.id, Approval.action_type == DISPOSITION_APPROVAL,
+        Approval.status.in_([ApprovalStatus.PENDING.value, ApprovalStatus.APPROVED.value])))).scalars().all()
+    for p in proposals:
+        if p.status == ApprovalStatus.APPROVED.value:
+            if p.action_payload.get("request_key") == ikey:  # late client retry of a request already approved
+                return OperationResult(case_id=case.id, case_ref=case.case_ref, status=case.status, verified=True, checks=[],
+                                       idempotent_replay=True, approval_id=p.id)
+            continue
+        if p.case_version != case.version or (p.expires_at and p.expires_at <= now):
+            p.status, p.decided_at, p.reason = ApprovalStatus.EXPIRED.value, now, "Case changed or time limit passed before a decision"
+            continue
+        same = (p.proposed_by_id == user.id and p.action_payload.get("disposition") == disposition.value
+                and p.action_payload.get("note") == note)
+        if not same:
+            raise ConflictError("a decision on this case is already waiting for approval; it must be approved, rejected or withdrawn first")
+        return OperationResult(case_id=case.id, case_ref=case.case_ref, status=case.status, verified=True, checks=[],
+                               idempotent_replay=True, pending_approval=True, approval_id=p.id)
+    approval = Approval(
+        id=uuid.uuid4(), case_id=case.id, action_type=DISPOSITION_APPROVAL, proposed_by=user.full_name, proposed_by_id=user.id,
+        status=ApprovalStatus.PENDING.value, reason="Waiting for a second person", policy_version=get_policy_gateway().policy_version,
+        case_version=case.version, action_payload={"disposition": disposition.value, "note": note, "request_key": ikey},
+        expires_at=now + timedelta(hours=get_settings().approval_expiry_hours))
+    s.add(approval)
+    await record_audit(s, actor=Actor.user(user), action="DISPOSITION_PROPOSED", entity_type="case", entity_id=case.id, case_id=case.id,
+                       correlation_id=case.correlation_id, new_state={"proposed_disposition": disposition.value},
+                       detail={"approval_id": str(approval.id), "note": note, "case_version": case.version})
+    await s.commit()
+    return OperationResult(case_id=case.id, case_ref=case.case_ref, status=case.status, verified=True, checks=[], pending_approval=True,
+                           approval_id=approval.id)
+
+
+async def decide_disposition(sf: async_sessionmaker[AsyncSession], user: User, case_id: uuid.UUID, approval_id: uuid.UUID, approve: bool,
+                             note: str | None) -> OperationResult:
+    """Second-person decision on a proposed disposition. The proposer may withdraw it but can never approve it, and an
+    approval counts only for the exact case state that was proposed."""
+    ikey = f"approval:{approval_id}"
+    async with sf() as s:
+        case = await s.get(InvestigationCase, case_id)
+        approval = await s.get(Approval, approval_id)
+        if case is None or approval is None or approval.case_id != case_id or approval.action_type != DISPOSITION_APPROVAL:
+            raise NotFoundError("approval request not found")
+        own = approval.proposed_by_id == user.id
+        if own and approve:
+            await record_audit(s, actor=Actor.user(user), action="CASE_OPERATION_DENIED", entity_type="case", entity_id=case_id,
+                               case_id=case_id, result=AuditResult.REJECTED, correlation_id=case.correlation_id,
+                               detail={"operation": "approve_disposition", "reason": "self-approval", "approval_id": str(approval_id)})
+            await s.commit()
+            raise PermissionDenied("You proposed this decision; a different person must approve it.")
+        if not own:
+            await _gate(s, user, "APPROVE_DISPOSITION", case, {"approval_id": str(approval_id), "approve": approve},
+                        key=f"{ikey}:{user.id}:{approve}")
+
+        case = await lock_case(s, case_id)
+        assert case is not None
+        await s.refresh(approval, with_for_update=True)
+        applied = await applied_update_keys(s, case)
+        if approval.status == ApprovalStatus.APPROVED.value and approve and approval.decided_by_id == user.id:
+            if f"{ikey}:final" in applied:
+                return OperationResult(case_id=case.id, case_ref=case.case_ref, status=case.status, verified=True, checks=[],
+                                       idempotent_replay=True, approval_id=approval_id)
+            # Approved earlier but the write was interrupted: carry on below.
+        elif approval.status != ApprovalStatus.PENDING.value:
+            raise ConflictError(f"this approval request is already {approval.status.lower()}")
+
+        started = case.status == CaseStatus.EXECUTING.value and f"{ikey}:executing" in applied
+        proposer = await s.get(User, approval.proposed_by_id) if approval.proposed_by_id else None
+        void: str | None = None
+        if not approve:
+            pass
+        elif not started and approval.case_version != case.version:
+            void = "the case changed after this decision was proposed; review it and propose again"
+        elif approval.status == ApprovalStatus.PENDING.value and approval.expires_at and approval.expires_at <= utcnow():
+            void = "the approval time limit has passed; propose the decision again"
+        elif proposer is None or not proposer.is_active or not has_permission(proposer.role, Permission.DISPOSITION_CASE):
+            void = "the person who proposed this decision can no longer make it"
+        if void:
+            approval.status, approval.decided_at, approval.reason = ApprovalStatus.EXPIRED.value, utcnow(), void
+            await record_audit(s, actor=Actor.user(user), action="DISPOSITION_APPROVAL_EXPIRED", entity_type="case", entity_id=case_id,
+                               case_id=case_id, result=AuditResult.REJECTED, correlation_id=case.correlation_id,
+                               detail={"approval_id": str(approval_id), "reason": void})
+            await s.commit()
+            raise ConflictError(void)
+
+        disposition = Disposition(approval.action_payload["disposition"])
+        if approval.status == ApprovalStatus.PENDING.value:
+            # Conditional update: of two people deciding at the same moment, exactly one succeeds on any database.
+            won = await s.execute(
+                update(Approval).where(Approval.id == approval_id, Approval.status == ApprovalStatus.PENDING.value).values(
+                    status=(ApprovalStatus.APPROVED if approve else ApprovalStatus.REJECTED).value, decided_by_id=user.id, decided_at=utcnow(),
+                    reason=note or ("Approved" if approve else "Withdrawn by the proposer" if own else "Rejected"))
+                .execution_options(synchronize_session=False))
+            if won.rowcount != 1:  # type: ignore[attr-defined]
+                raise ConflictError("someone else has just decided this approval request")
+            action = "DISPOSITION_APPROVED" if approve else "DISPOSITION_WITHDRAWN" if own else "DISPOSITION_REJECTED"
+            await record_audit(s, actor=Actor.user(user), action=action, entity_type="case", entity_id=case_id, case_id=case_id,
+                               correlation_id=case.correlation_id,
+                               detail={"approval_id": str(approval_id), "disposition": disposition.value, "note": note,
+                                       "proposed_by": approval.proposed_by})
+        if not approve:
+            await s.commit()
+            return OperationResult(case_id=case.id, case_ref=case.case_ref, status=case.status, verified=True, checks=[], approval_id=approval_id)
+        assert proposer is not None
+        write = DispositionWrite(
+            case_id=case.id, case_ref=case.case_ref, version=case.version, correlation_id=case.correlation_id,
+            prev={"status": case.status, "disposition": case.disposition}, disposition=disposition, note=approval.action_payload.get("note"),
+            decided_by=proposer, approved_by=user, ikey=ikey, resuming=started)
+        await s.commit()
+    res = await _apply_disposition(sf, write)
+    return res.model_copy(update={"approval_id": approval_id})
+
+
+async def _apply_disposition(sf: async_sessionmaker[AsyncSession], w: DispositionWrite) -> OperationResult:
+    user, case_id, disposition, note, ikey = w.decided_by, w.case_id, w.disposition, w.note, w.ikey
+    # The person whose request performs the write is the actor: the approver when there is one.
+    actor = Actor.user(w.approved_by or user)
+    api = CaseManagementAPI(sf, actor=actor)
+    version, corr, case_ref, prev, resuming = w.version, w.correlation_id, w.case_ref, w.prev, w.resuming
+    approver_id = w.approved_by.id if w.approved_by else None
     # 1) EXECUTING
     if resuming:
         r1 = WriteReceipt(case_id=case_id, case_ref=case_ref, operation="update_case", version=version, reconciled=True, key=f"{ikey}:executing")
@@ -174,7 +345,7 @@ async def record_disposition(sf: async_sessionmaker[AsyncSession], user: User, c
     # 2) apply disposition fields + target status
     target = DISPOSITION_TARGET[disposition]
     changes = {"disposition": disposition.value, "disposition_note": note, "disposition_by_id": user.id, "disposition_at": utcnow(),
-               "status": target.value}
+               "disposition_approved_by_id": approver_id, "status": target.value}
     r2, a2, rec2 = await _update_verified(api, case_id, changes, f"{ikey}:final", r1.version, history(target, user.full_name, note))
     # 3) authoritative read-back
     snap: CaseSnapshot = await api.get_case(case_id)
@@ -182,6 +353,7 @@ async def record_disposition(sf: async_sessionmaker[AsyncSession], user: User, c
         _check("disposition_persisted", disposition.value, snap.disposition),
         _check("note_persisted", note, snap.disposition_note),
         _check("status_transition", target.value, snap.status),
+        *([_check("approver_persisted", str(approver_id), str(snap.disposition_approved_by_id))] if approver_id else []),
         {"name": "update_key_applied", "expected": True, "actual": f"{ikey}:final" in snap.applied_update_keys,
          "passed": f"{ikey}:final" in snap.applied_update_keys},
     ]
@@ -195,7 +367,12 @@ async def record_disposition(sf: async_sessionmaker[AsyncSession], user: User, c
         await record_audit(s, actor=actor, action="DISPOSITION_RECORDED", entity_type="case", entity_id=case_id, case_id=case_id,
                            previous_state=prev, new_state={"status": snap.status, "disposition": snap.disposition},
                            correlation_id=corr, result=AuditResult.SUCCESS if verified else AuditResult.FAILURE,
-                           detail={"note": note, "idempotency_key": ikey, "attempts": a1 + a2, "reconciled": rec1 or rec2})
+                           detail={"note": note, "idempotency_key": ikey, "attempts": a1 + a2, "reconciled": rec1 or rec2,
+                                   "decided_by": user.full_name, "approved_by": w.approved_by.full_name if w.approved_by else None})
+        # A decision that has taken effect makes any other open proposal on the case meaningless.
+        await s.execute(update(Approval).where(Approval.case_id == case_id, Approval.action_type == DISPOSITION_APPROVAL,
+                                               Approval.status == ApprovalStatus.PENDING.value)
+                        .values(status=ApprovalStatus.EXPIRED.value, decided_at=utcnow(), reason="Superseded by another decision"))
         await record_audit(s, actor=Actor.agent(AGENT_SAFETY), action="CASE_UPDATE_VERIFIED" if verified else "CASE_UPDATE_VERIFICATION_FAILED",
                            entity_type="case", entity_id=case_id, case_id=case_id, new_state={"status": snap.status},
                            correlation_id=corr, result=AuditResult.SUCCESS if verified else AuditResult.FAILURE,
@@ -218,9 +395,9 @@ async def assign_case(sf: async_sessionmaker[AsyncSession], user: User, case_id:
         analyst = await s.get(User, analyst_id)
         if analyst is None or not analyst.is_active or analyst.role not in (Role.ANALYST.value, Role.SUPERVISOR.value):
             raise ValidationFailed("assignee must be an active analyst or supervisor")
-        await _gate(s, user, "ASSIGN_CASE", case, {"assignee": str(analyst_id)})
-        prev = {"assigned_to_id": str(case.assigned_to_id) if case.assigned_to_id else None}
         key = _key("assign", case.id, analyst_id, case.version)
+        await _gate(s, user, "ASSIGN_CASE", case, {"assignee": str(analyst_id)}, key=key)
+        prev = {"assigned_to_id": str(case.assigned_to_id) if case.assigned_to_id else None}
         version, corr = case.version, case.correlation_id
     r, attempts, rec = await _update_verified(api, case_id, {"assigned_to_id": analyst_id}, key, version, None)
     snap = await api.get_case(case_id)

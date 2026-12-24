@@ -18,7 +18,8 @@ export default function CaseDetailPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["case", caseId], queryFn: () => api.case(caseId!), refetchInterval: 5000 });
-  const audit = useQuery({ queryKey: ["caseAudit", caseId], queryFn: () => api.caseAudit(caseId!), refetchInterval: 5000 });
+  const canAudit = can("view_audit");
+  const audit = useQuery({ queryKey: ["caseAudit", caseId], queryFn: () => api.caseAudit(caseId!), refetchInterval: 5000, enabled: canAudit });
   const invalidate = () => { qc.invalidateQueries({ queryKey: ["case", caseId] }); qc.invalidateQueries({ queryKey: ["caseAudit", caseId] }); };
   const investigate = useMutation({ mutationFn: () => api.investigate(caseId!), onSuccess: invalidate });
   const reconcile = useMutation({ mutationFn: () => api.reconcile(caseId!), onSuccess: invalidate });
@@ -36,10 +37,10 @@ export default function CaseDetailPage() {
       <Link to="/cases" className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-ink"><ArrowLeft className="h-3.5 w-3.5" />Investigation queue</Link>
 
       <Card>
-        <div className="flex flex-wrap items-start justify-between gap-4 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 px-5 pb-4 pt-5">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-mono text-lg font-semibold text-ink">{c.case_ref}</h1>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <h1 className="font-mono text-2xl font-medium text-ink">{c.case_ref}</h1>
               <CaseStatusBadge status={c.status} /><RiskBadge level={c.risk_level} />
               <span className="text-xs text-ink-muted">Priority {humanize(c.priority)}</span>
             </div>
@@ -49,19 +50,19 @@ export default function CaseDetailPage() {
             {can("investigate") && !["VERIFIED", "EXECUTING"].includes(c.status) && (
               <Button variant="outline" size="sm" onClick={() => investigate.mutate()} disabled={investigate.isPending}><RefreshCw />Re-run agents</Button>)}
             {can("reconcile") && <Button variant="outline" size="sm" onClick={() => reconcile.mutate()} disabled={reconcile.isPending}><ScanSearch />Reconcile</Button>}
-            {can("view_audit") && <Button variant="outline" size="sm" onClick={() => exportCase.mutate()} disabled={exportCase.isPending}><Download />Export packet</Button>}
+            {can("export_evidence") && <Button variant="outline" size="sm" onClick={() => exportCase.mutate()} disabled={exportCase.isPending}><Download />Export packet</Button>}
           </div>
         </div>
-        <div className="border-t border-border px-4 py-3"><Lifecycle history={c.status_history} status={c.status} /></div>
+        <div className="px-5 pb-5"><Lifecycle history={c.status_history} status={c.status} /></div>
         {(reconcile.data || exportCase.data || investigate.data) && (
-          <div className="border-t border-border bg-surface-muted px-4 py-2 text-xs text-ink-muted">
+          <div className="border-t border-border bg-surface-muted px-5 py-3 text-xs text-ink-muted">
             {investigate.data && <div>Re-investigation {investigate.data.queued ? "queued" : `completed: ${investigate.data.outcome}`}.</div>}
             {reconcile.data && <div>Reconciliation: {reconcile.data.consistent ? "consistent with authoritative state" : `${reconcile.data.findings.length} finding(s)`} ({humanize(reconcile.data.authoritative_status)}).</div>}
             {exportCase.data && <div>Evidence packet exported: <span className="mono">{exportCase.data.location}</span></div>}
           </div>
         )}
         {[investigate, reconcile, exportCase].some((m) => m.error) && (
-          <div className="border-t border-border px-4 py-2">
+          <div className="border-t border-border px-5 py-3">
             {[investigate, reconcile, exportCase].map((m, i) => m.error && <ErrorNote key={i} error={m.error} />)}
           </div>
         )}
@@ -74,7 +75,7 @@ export default function CaseDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader><div><CardTitle>Case overview</CardTitle><CardDescription>Correlation ID <span className="mono">{c.correlation_id}</span></CardDescription></div></CardHeader>
@@ -98,21 +99,21 @@ export default function CaseDetailPage() {
           <EvidenceTimeline c={c} />
           <Card>
             <Tabs defaultValue="agents">
-              <div className="px-4 pt-2">
+              <div className="px-5 pt-2">
                 <TabsList>
                   <TabsTrigger value="agents">Agent execution ({c.executions.length})</TabsTrigger>
-                  <TabsTrigger value="audit">Audit trail ({audit.data?.length ?? 0})</TabsTrigger>
+                  {canAudit && <TabsTrigger value="audit">Audit trail ({audit.data?.length ?? 0})</TabsTrigger>}
                   <TabsTrigger value="policy">Policy decisions ({c.approvals.length})</TabsTrigger>
                 </TabsList>
               </div>
               <TabsContent value="agents"><ExecutionTimeline c={c} /></TabsContent>
-              <TabsContent value="audit">{audit.data ? <AuditTrail entries={audit.data} /> : <Skeleton className="m-4 h-32" />}</TabsContent>
+              {canAudit && <TabsContent value="audit">{audit.data ? <AuditTrail entries={audit.data} /> : <Skeleton className="m-4 h-32" />}</TabsContent>}
               <TabsContent value="policy"><PolicyDecisions c={c} /></TabsContent>
             </Tabs>
           </Card>
         </div>
 
-        <div className="space-y-4 xl:sticky xl:top-0 xl:self-start">
+        <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
           <DispositionPanel c={c} />
           <Card>
             <CardHeader><div><CardTitle>Read-back verification</CardTitle>

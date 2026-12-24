@@ -5,6 +5,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,12 +29,19 @@ log = get_logger("finflow.api")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from app.adapters.queue import get_queue
-    from app.database.session import dispose_engine, init_engine
+    from app.connectors.base import register_connectors
+    from app.database.session import dispose_engine, get_session_factory, init_engine
     from app.orchestration.checkpoint import close_checkpointer, init_checkpointer
     from app.services.dispatch import handle_message, is_paused, requeue_pending, sweep_stale
+    from app.services.transaction_feed import flush_outbox
 
     init_engine()
     await init_checkpointer()
+    try:
+        async with get_session_factory()() as session:
+            await register_connectors(session)
+    except Exception:  # noqa: BLE001 - tables may not exist before migrations in some setups
+        log.exception("connector registration failed")
     queue = get_queue()
     if not settings.process_inline:
         await queue.start(handle_message, is_paused)
@@ -46,6 +54,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             while True:
                 await asyncio.sleep(settings.stale_sweep_interval_seconds)
                 try:
+                    # Payments stored just before a crash still get their alerts.
+                    await flush_outbox(get_session_factory(), older_than=timedelta(minutes=1))
                     await sweep_stale(settings.stale_alert_minutes)
                 except asyncio.CancelledError:
                     raise
@@ -67,7 +77,7 @@ app = FastAPI(
     version="1.0.0",
     description=(
         "Intelligent financial fraud investigation & case management. Investigation-assistance only: the platform never freezes "
-        "accounts, holds payments, moves money, accuses customers or files regulatory reports. All data in this environment is synthetic."
+        "accounts, holds payments, moves money, accuses customers or files regulatory reports."
     ),
     lifespan=lifespan,
     # Interactive docs / schema only in local development; not exposed by deployed environments.

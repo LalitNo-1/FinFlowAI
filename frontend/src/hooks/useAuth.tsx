@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, tokenStore } from "@/services/api";
-import type { User } from "@/types/api";
+import type { TokenResponse, User } from "@/types/api";
 
 interface AuthState {
   user: User | null;
   permissions: string[];
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithSsoCode: (code: string) => Promise<void>;
   logout: () => void;
   can: (permission: string) => boolean;
 }
@@ -39,14 +40,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("finflow:unauthorized", onUnauthorized);
   }, [qc]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const r = await api.login(email, password);
+  const start = useCallback((r: TokenResponse) => {
     qc.clear();
     tokenStore.set(r.access_token);
     sessionStorage.removeItem("finflow.sessionExpired");
     setUser(r.user);
     setPermissions(r.permissions);
   }, [qc]);
+
+  const login = useCallback(async (email: string, password: string) => start(await api.login(email, password)), [start]);
+  const loginWithSsoCode = useCallback(async (code: string) => start(await api.ssoExchange(code)), [start]);
 
   const logout = useCallback(() => {
     tokenStore.clear();
@@ -55,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     qc.clear();
   }, [qc]);
 
-  const value = useMemo(() => ({ user, permissions, loading, login, logout, can: (p: string) => permissions.includes(p) }), [user, permissions, loading, login, logout]);
+  const value = useMemo(() => ({ user, permissions, loading, login, loginWithSsoCode, logout, can: (p: string) => permissions.includes(p) }), [user, permissions, loading, login, loginWithSsoCode, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

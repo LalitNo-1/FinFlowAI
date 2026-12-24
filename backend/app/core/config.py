@@ -37,6 +37,23 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expires_minutes: int = 480
 
+    # Demo mode: load the synthetic dataset and demo accounts on start, and allow scenario replay. Off by default.
+    seed_on_start: bool = False
+
+    # Sign-in: "local" = email + password accounts; "entra" = Microsoft Entra ID only (passwords are refused).
+    auth_mode: Literal["local", "entra"] = "local"
+    entra_tenant_id: str | None = None
+    entra_client_id: str | None = None
+    entra_client_secret: str | None = None
+    entra_redirect_uri: str | None = None  # https://<console host>/api/v1/auth/sso/callback
+
+    # Dispositions that take effect only after a second person approves them (comma-separated; empty = none).
+    dual_control_dispositions: Annotated[list[str], NoDecode] = ["CONFIRMED_SUSPICIOUS"]
+    approval_expiry_hours: int = Field(default=24, ge=1, le=168)
+
+    # Raw transaction feed: refuse new batches while this many alerts wait for investigation.
+    feed_max_backlog: int = Field(default=5000, ge=1)
+
     # LLM provider
     llm_provider: Literal["mock", "azure_openai"] = "mock"
     azure_openai_endpoint: str | None = None
@@ -61,13 +78,13 @@ class Settings(BaseSettings):
     # Correlation / workflow behaviour
     correlation_window_minutes: int = 10
     max_write_retries: int = 3
-    retry_backoff_seconds: float = 0.05
+    retry_backoff_seconds: float = 0.5  # base for exponential backoff with jitter (capped at 10s)
     policy_version: str = "policy-2026.12-v1"
     process_inline: bool = False  # True => alerts processed synchronously (tests / CLI)
 
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173", "http://localhost:3000", "http://localhost:8080"]
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "dual_control_dispositions", mode="before")
     @classmethod
     def _split_origins(cls, v: object) -> object:
         if isinstance(v, str) and not v.startswith("["):
@@ -81,6 +98,35 @@ class Settings(BaseSettings):
         if self.environment != "local" or self.profile == "azure":
             if self.jwt_secret in KNOWN_DEFAULT_SECRETS or len(self.jwt_secret) < 32:
                 raise ValueError("JWT_SECRET must be set to a unique value of at least 32 characters outside local development")
+        return self
+
+    @model_validator(mode="after")
+    def _dual_control_names(self) -> Settings:
+        known = {"CONFIRMED_SUSPICIOUS", "FALSE_POSITIVE", "NEEDS_FURTHER_INVESTIGATION", "ESCALATED"}
+        unknown = set(self.dual_control_dispositions) - known
+        if unknown:  # a typo must not silently switch the control off
+            raise ValueError(f"DUAL_CONTROL_DISPOSITIONS contains unknown values: {sorted(unknown)}")
+        return self
+
+    @model_validator(mode="after")
+    def _entra_complete(self) -> Settings:
+        if self.auth_mode != "entra":
+            return self
+        import uuid
+        from urllib.parse import urlsplit
+
+        try:
+            self.entra_tenant_id = str(uuid.UUID(self.entra_tenant_id or ""))
+            self.entra_client_id = str(uuid.UUID(self.entra_client_id or ""))
+        except ValueError:
+            raise ValueError("AUTH_MODE=entra needs ENTRA_TENANT_ID and ENTRA_CLIENT_ID as GUIDs (not 'common')") from None
+        if not self.entra_client_secret:
+            raise ValueError("AUTH_MODE=entra needs ENTRA_CLIENT_SECRET")
+        u = urlsplit(self.entra_redirect_uri or "")
+        local = self.environment in ("local", "test") and u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1")
+        if (not (u.scheme == "https" or local) or not u.hostname or u.username or u.query or u.fragment
+                or u.path != "/api/v1/auth/sso/callback"):
+            raise ValueError("ENTRA_REDIRECT_URI must be https://<console host>/api/v1/auth/sso/callback")
         return self
 
     @property

@@ -10,6 +10,7 @@ All case writes are:
 from __future__ import annotations
 
 import asyncio
+import random
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -26,7 +27,7 @@ from app.core.config import get_settings
 from app.core.errors import ConflictError, ConnectorError, ConnectorTimeout, NotFoundError
 from app.core.logging import get_logger
 from app.database.base import utcnow
-from app.models import Evidence, InvestigationCase, RiskAlert, RiskAnalysis
+from app.models import CaseUpdateReceipt, Evidence, InvestigationCase, RiskAlert, RiskAnalysis
 from app.models.enums import AlertInvestigationStatus, CorrelationStatus, FailureMode
 from app.services.audit import Actor, record_audit
 
@@ -36,7 +37,7 @@ UPDATABLE_FIELDS = frozenset(
     {
         "status", "priority", "risk_score", "risk_level", "evidence_completeness", "is_evidence_complete",
         "missing_evidence", "summary", "assigned_to_id", "disposition", "disposition_note", "disposition_by_id",
-        "disposition_at", "verification_status", "verification_detail", "total_amount", "window_end",
+        "disposition_at", "disposition_approved_by_id", "verification_status", "verification_detail", "total_amount", "window_end",
         "policy_version", "investigation_completed_at", "primary_transaction_ref", "investigation_started_at", "window_start",
     }
 )
@@ -82,6 +83,7 @@ class CaseSnapshot(BaseModel):
     assigned_to_id: uuid.UUID | None
     disposition: str | None
     disposition_note: str | None
+    disposition_approved_by_id: uuid.UUID | None = None
     evidence_completeness: Decimal
     is_evidence_complete: bool
     alert_ids: list[uuid.UUID]
@@ -180,6 +182,7 @@ class CaseManagementAPI(BaseConnector):
             case.action_receipt = {"applied_update_keys": [f"create:{cmd.idempotency_key}"]}
             session.add(case)
             await session.flush()
+            add_update_receipt(session, case.id, f"create:{cmd.idempotency_key}")
             await record_audit(session, actor=self.actor, action="CASE_WRITE_COMMITTED", entity_type="case", entity_id=case.id,
                                case_id=case.id, correlation_id=cmd.correlation_id, previous_state=None,
                                new_state={k: _audit_value(getattr(case, k)) for k in ("status", "priority", "risk_score", "assigned_to_id")},
@@ -217,7 +220,7 @@ class CaseManagementAPI(BaseConnector):
                 raise NotFoundError("case not found")
             receipt = dict(case.action_receipt or {})
             applied = list(receipt.get("applied_update_keys", []))
-            if update_key in applied:  # idempotent replay of an update that already landed
+            if update_key in applied or await has_update_receipt(session, case.id, update_key):  # replay of an update that landed
                 return WriteReceipt(case_id=case.id, case_ref=case.case_ref, operation="update_case", version=case.version, key=update_key,
                                     created=False)
             if expected_version is not None and case.version != expected_version:
@@ -230,8 +233,9 @@ class CaseManagementAPI(BaseConnector):
                 setattr(case, k, v)
             if history_entry:
                 case.status_history = [*(case.status_history or []), history_entry]
+            add_update_receipt(session, case.id, update_key)  # authoritative, never pruned
             applied.append(update_key)
-            receipt["applied_update_keys"] = applied[-50:]
+            receipt["applied_update_keys"] = applied[-50:]  # recent keys only, for display
             receipt["last_update_key"] = update_key
             receipt["last_update_at"] = utcnow().isoformat()
             case.action_receipt = receipt
@@ -292,7 +296,9 @@ class CaseManagementAPI(BaseConnector):
             current = (
                 await session.execute(select(func.max(RiskAnalysis.version)).where(RiskAnalysis.case_id == case_id))
             ).scalar_one_or_none() or 0
-            session.add(RiskAnalysis(case_id=case_id, version=current + 1, analysis_key=analysis_key, **analysis))
+            evidence = (await session.execute(select(Evidence).where(Evidence.case_id == case_id).order_by(Evidence.evidence_ref))).scalars().all()
+            snapshot = [evidence_record(e) for e in evidence]
+            session.add(RiskAnalysis(case_id=case_id, version=current + 1, analysis_key=analysis_key, evidence_snapshot=snapshot, **analysis))
             await session.flush()
             return current + 1, True
 
@@ -316,6 +322,33 @@ class CaseManagementAPI(BaseConnector):
         return await self._with_session("get_case", _do, is_write=False)
 
 
+def evidence_record(e: Evidence) -> dict[str, Any]:
+    """JSON copy of one evidence row, as frozen into an analysis version."""
+    return {"evidence_ref": e.evidence_ref, "evidence_type": e.evidence_type, "source_system": e.source_system,
+            "source_record_id": e.source_record_id, "description": e.description, "facts": e.facts,
+            "observed_at": e.observed_at.isoformat() if e.observed_at else None, "completeness": str(e.completeness),
+            "transaction_ref": e.transaction_ref, "retrieval_status": e.retrieval_status, "error_detail": e.error_detail}
+
+
+async def has_update_receipt(session: AsyncSession, case_id: uuid.UUID, key: str) -> bool:
+    """True when this idempotency key was ever applied to the case (durable table, never pruned)."""
+    row = (await session.execute(select(CaseUpdateReceipt.id).where(CaseUpdateReceipt.case_id == case_id,
+                                                                    CaseUpdateReceipt.update_key == key))).first()
+    return row is not None
+
+
+def add_update_receipt(session: AsyncSession, case_id: uuid.UUID, key: str) -> None:
+    """Record an applied key in the caller's transaction, so the receipt commits atomically with the write."""
+    session.add(CaseUpdateReceipt(case_id=case_id, update_key=key))
+
+
+async def applied_update_keys(session: AsyncSession, case: InvestigationCase) -> list[str]:
+    keys = (await session.execute(select(CaseUpdateReceipt.update_key).where(CaseUpdateReceipt.case_id == case.id)
+                                  .order_by(CaseUpdateReceipt.created_at))).scalars().all()
+    legacy = (case.action_receipt or {}).get("applied_update_keys", [])  # rows written before the receipts table
+    return list(dict.fromkeys([*legacy, *keys]))
+
+
 async def _snapshot(session: AsyncSession, case: InvestigationCase) -> CaseSnapshot:
     alert_ids = (await session.execute(select(RiskAlert.id).where(RiskAlert.case_id == case.id))).scalars().all()
     ev_count = (await session.execute(select(func.count()).select_from(Evidence).where(Evidence.case_id == case.id))).scalar_one()
@@ -324,13 +357,22 @@ async def _snapshot(session: AsyncSession, case: InvestigationCase) -> CaseSnaps
         id=case.id, case_ref=case.case_ref, idempotency_key=case.idempotency_key, status=case.status, version=case.version,
         risk_score=case.risk_score, risk_level=case.risk_level, priority=case.priority, assigned_to_id=case.assigned_to_id,
         disposition=case.disposition, disposition_note=case.disposition_note, evidence_completeness=case.evidence_completeness,
+        disposition_approved_by_id=case.disposition_approved_by_id,
         is_evidence_complete=case.is_evidence_complete, alert_ids=list(alert_ids), evidence_count=ev_count,
-        analysis_versions=sorted(versions), applied_update_keys=list((case.action_receipt or {}).get("applied_update_keys", [])),
+        analysis_versions=sorted(versions), applied_update_keys=await applied_update_keys(session, case),
         verification_status=case.verification_status, verification_detail=case.verification_detail,
     )
 
 
 T = TypeVar("T")
+
+MAX_BACKOFF_SECONDS = 10.0
+
+
+def backoff_delay(base: float, attempt: int) -> float:
+    """Exponential backoff with full jitter (attempt 1 waits up to ``base``, then 2x, 4x... capped), so many
+    workers retrying against a struggling dependency spread out instead of hammering it in lockstep."""
+    return random.uniform(0, min(MAX_BACKOFF_SECONDS, base * (2 ** (attempt - 1))))
 
 
 async def write_with_reconciliation(
@@ -362,6 +404,6 @@ async def write_with_reconciliation(
             last_exc = exc
         if on_retry:
             await on_retry(attempt, last_exc)  # type: ignore[arg-type]
-        await asyncio.sleep(settings.retry_backoff_seconds * (2 ** (attempt - 1)))
+        await asyncio.sleep(backoff_delay(settings.retry_backoff_seconds, attempt))
     assert last_exc is not None
     raise last_exc

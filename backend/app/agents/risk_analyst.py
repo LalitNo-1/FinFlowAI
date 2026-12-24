@@ -18,6 +18,7 @@ from app.agents.risk_rules import RULE_SET_VERSION, evaluate_rules, risk_level_f
 from app.core.logging import get_logger
 from app.llm.provider import SYSTEM_PROMPT, LLMOutputInvalid, LLMUnavailable, MockLLMProvider, get_llm_provider
 from app.llm.sanitizer import sanitize_context
+from app.policies.risk_policy import active_policy
 from app.schemas.agents import EvidenceRecord, LLMRiskExplanation
 
 log = get_logger("finflow.agent.risk")
@@ -78,9 +79,11 @@ class RiskAnalystAgent:
     async def analyze(self, *, evidence: list[dict[str, Any]], alert_count: int, missing_evidence: list[str],
                       case_summary: dict[str, Any]) -> RiskAnalysisOutput:
         records = [EvidenceRecord.model_validate(e) for e in evidence]
-        indicators = evaluate_rules(records, alert_count)
+        async with self.ctx.session_factory() as s:
+            policy = await active_policy(s)
+        indicators = evaluate_rules(records, alert_count, policy.parameters)
         total = score(indicators)
-        level = risk_level_for(total)
+        level = risk_level_for(total, policy.parameters)
         facts = verified_facts(records)
 
         untrusted = {
@@ -138,7 +141,7 @@ class RiskAnalystAgent:
         unavailable_ind = [f"Indicator '{i.name}' could not be evaluated: source data unavailable" for i in indicators if not i.data_available]
         missing = list(dict.fromkeys([*missing, *unavailable_ind]))
         return RiskAnalysisOutput(
-            risk_score=total, risk_level=level, indicators=[i.model_dump() for i in indicators], verified_facts=facts,
+            risk_score=total, risk_level=level, rule_set_version=policy.version, indicators=[i.model_dump() for i in indicators], verified_facts=facts,
             ai_summary=explanation.summary, ai_interpretations=explanation.interpretations,
             hypotheses=[h.model_dump() for h in explanation.hypotheses], missing_information=missing,
             recommended_actions=[a.model_dump() for a in explanation.recommended_actions], security_flags=security_flags,

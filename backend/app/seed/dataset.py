@@ -76,10 +76,16 @@ async def seed_base(session: AsyncSession) -> dict[str, int]:
         users[email] = u
     for m in [*DEMO_MERCHANTS, EXTRA_MERCHANT]:
         session.add(Merchant(**m))
+    registered = set((await session.execute(select(ConnectorStatus.connector_name))).scalars().all())
+    controls = set((await session.execute(select(SystemControl.key))).scalars().all())
     for key, display in CONNECTOR_CATALOG.items():
+        if key in registered:
+            continue
         session.add(ConnectorStatus(connector_name=key, display_name=display, status="HEALTHY", latency_ms=12,
                                     last_checked_at=now, is_mock=key not in ("postgresql",)))
     for k in CONTROL_KEYS:
+        if k in controls:
+            continue
         session.add(SystemControl(key=k, enabled=False))
 
     def device(ref: str, acct: str, dtype: str, os: str, first: datetime, trusted: bool, geo: str = "US") -> None:

@@ -13,7 +13,7 @@ from app.core.errors import FinFlowError
 from app.core.security import Permission, decode_access_token, has_permission
 from app.database.session import get_db
 from app.models import User
-from app.models.enums import AuditResult
+from app.models.enums import ActorType, AuditResult
 from app.services.audit import Actor, record_audit
 
 bearer = HTTPBearer(auto_error=False)
@@ -30,16 +30,30 @@ class Forbidden(FinFlowError):
     code = "forbidden"
 
 
-async def current_user(db: DB, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> User:
+async def _reject(db: AsyncSession, request: Request, reason: str, subject: str | None = None) -> None:
+    """Record a rejected credential. Missing credentials are not recorded (normal for probes and first loads);
+    a token that fails verification or belongs to a disabled account is a security signal worth keeping."""
+    await record_audit(db, actor=Actor(ActorType.USER, subject or "anonymous"), action="AUTHENTICATION_REJECTED",
+                       entity_type="endpoint", entity_id=f"{request.method} {request.url.path}", result=AuditResult.REJECTED,
+                       detail={"reason": reason, "client": request.client.host if request.client else None})
+    await db.commit()
+
+
+async def current_user(request: Request, db: DB, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> User:
     if creds is None:
         raise Unauthorized("Authentication required")
     try:
         payload = decode_access_token(creds.credentials)
         user_id = uuid.UUID(payload["sub"])
+    except jwt.ExpiredSignatureError as exc:
+        await _reject(db, request, "expired_token")
+        raise Unauthorized("Invalid or expired token") from exc
     except (jwt.PyJWTError, KeyError, ValueError) as exc:
+        await _reject(db, request, "invalid_token")
         raise Unauthorized("Invalid or expired token") from exc
     user = await db.get(User, user_id)
     if user is None or not user.is_active:
+        await _reject(db, request, "inactive_or_unknown_user", subject=str(user_id))
         raise Unauthorized("User inactive or not found")
     return user
 

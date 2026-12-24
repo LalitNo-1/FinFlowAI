@@ -33,9 +33,15 @@ class Permission(str, enum.Enum):
     VIEW_CONNECTORS = "view_connectors"
     MANAGE_SYSTEM = "manage_system"  # kill switch, queue pause, connector fault injection
     RECONCILE = "reconcile"
+    EXPORT_EVIDENCE = "export_evidence"  # writes a packet to evidence storage
+    APPROVE_DISPOSITION = "approve_disposition"  # second person on a dual-control decision
+    VIEW_POLICY = "view_policy"
+    MANAGE_POLICY = "manage_policy"  # draft and publish risk policy versions (never both on one version)
+    MANAGE_INTEGRATIONS = "manage_integrations"  # issue and revoke transaction-feed credentials
 
 
-_READ = {Permission.VIEW_DASHBOARD, Permission.VIEW_ALERTS, Permission.VIEW_CASES, Permission.VIEW_AGENTS, Permission.VIEW_CONNECTORS}
+_READ = {Permission.VIEW_DASHBOARD, Permission.VIEW_ALERTS, Permission.VIEW_CASES, Permission.VIEW_AGENTS, Permission.VIEW_CONNECTORS,
+         Permission.VIEW_POLICY}
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.ADMIN: frozenset(Permission),
@@ -44,7 +50,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         | {
             Permission.INGEST_ALERTS, Permission.REPLAY_ALERTS, Permission.CREATE_CASE, Permission.INVESTIGATE,
             Permission.ASSIGN_CASE, Permission.DISPOSITION_CASE, Permission.VIEW_AUDIT, Permission.MANAGE_SYSTEM,
-            Permission.RECONCILE,
+            Permission.RECONCILE, Permission.EXPORT_EVIDENCE, Permission.APPROVE_DISPOSITION, Permission.MANAGE_POLICY,
         }
     ),
     Role.ANALYST: frozenset(

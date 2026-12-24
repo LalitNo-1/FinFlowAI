@@ -1,6 +1,6 @@
 import type {
-  AgentSummary, Alert, AlertDetail, AuditEntry, CaseDetail, CaseItem, Connector, Controls, DeadLetter, Disposition, Evidence, Execution, Health,
-  MeResponse, Metrics, OperationResult, Overview, Page, ReplayResponse, Scenario, TokenResponse, User,
+  AgentSummary, Alert, AlertDetail, AuditEntry, CaseDetail, CaseItem, Connector, Controls, DeadLetter, Disposition, Evidence, Execution, FeedClient, Health,
+  MeResponse, Metrics, OperationResult, Overview, Page, PolicyReference, ReplayResponse, RiskParameters, RiskPolicyVersion, Scenario, TokenResponse, User,
 } from "@/types/api";
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
@@ -62,8 +62,13 @@ async function request<T>(path: string, init: RequestInit & { params?: Params } 
 const post = <T,>(path: string, body?: unknown, headers?: HeadersInit) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), headers });
 
+interface PolicyDraft { parameters: RiskParameters; references: PolicyReference[]; change_note: string }
+
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
+  authConfig: () => request<{ mode: "local" | "entra" }>("/auth/config"),
+  ssoStartUrl: `${BASE}/auth/sso/start`,
+  ssoExchange: (code: string) => post<TokenResponse>("/auth/sso/exchange", { code }),
   me: () => request<MeResponse>("/auth/me"),
   users: () => request<User[]>("/auth/users"),
   health: () => request<Health>("/system/info"),
@@ -88,6 +93,8 @@ export const api = {
   assign: (id: string, analyst_id: string) => post<OperationResult>(`/cases/${id}/assign`, { analyst_id }),
   disposition: (id: string, disposition: Disposition, note: string | null, idempotencyKey: string) =>
     post<OperationResult>(`/cases/${id}/disposition`, { disposition, note }, { "Idempotency-Key": idempotencyKey }),
+  decideDisposition: (id: string, approvalId: string, decision: "approve" | "reject", note: string | null) =>
+    post<OperationResult>(`/cases/${id}/disposition/approvals/${approvalId}`, { decision, note }),
   requestAction: (id: string, action_type: string, reason?: string) => post<{ action_type: string; status: string }>(`/cases/${id}/actions`, { action_type, reason }),
   reconcile: (id: string) => post<{ consistent: boolean; findings: unknown[]; repaired: string[]; authoritative_status: string }>(`/cases/${id}/reconcile`),
   exportCase: (id: string) => post<{ case_ref: string; location: string }>(`/cases/${id}/export`),
@@ -101,6 +108,13 @@ export const api = {
 
   connectors: () => request<Connector[]>("/connectors/status"),
   setFault: (name: string, failure_mode: string) => post<Connector>(`/connectors/${name}/fault`, { failure_mode }),
+  policies: () => request<RiskPolicyVersion[]>("/policies"),
+  createPolicy: (body: PolicyDraft) => post<RiskPolicyVersion>("/policies", body),
+  editPolicy: (id: string, body: PolicyDraft) => request<RiskPolicyVersion>(`/policies/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  policyAction: (id: string, action: "publish" | "discard") => post<RiskPolicyVersion>(`/policies/${id}/${action}`),
+  feedClients: () => request<FeedClient[]>("/feed/clients"),
+  createFeedClient: (name: string) => post<FeedClient & { token: string }>("/feed/clients", { name }),
+  revokeFeedClient: (id: string) => post<FeedClient>(`/feed/clients/${id}/revoke`),
   controls: () => request<Controls>("/system/controls"),
   setControl: (key: string, enabled: boolean, reason?: string) =>
     request<{ key: string; enabled: boolean; resumed_alerts: number }>(`/system/controls/${key}`, { method: "PUT", body: JSON.stringify({ enabled, reason }) }),

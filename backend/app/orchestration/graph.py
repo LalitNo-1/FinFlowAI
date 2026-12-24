@@ -32,6 +32,7 @@ from app.agents.case_orchestrator import CaseOrchestratorAgent
 from app.agents.evidence_agent import EvidenceCollectionAgent
 from app.agents.risk_analyst import RiskAnalystAgent
 from app.agents.safety_verifier import SafetyVerificationAgent
+from app.connectors.case_management import backoff_delay
 from app.core.errors import ConflictError, ConnectorError
 from app.core.logging import get_logger, redact
 from app.models import DeadLetter, RiskAlert
@@ -101,11 +102,13 @@ def agent_node(agent_name: str, node_name: str) -> Callable[[NodeFn], Callable[.
                 except InvestigationPaused:
                     raise
                 except ConnectorError as exc:
-                    if isinstance(exc, ConflictError) or attempt >= NODE_RETRIES:
+                    # Write nodes are not retried here: their case-API writes already retry with reconcile-before-retry
+                    # inside write_with_reconciliation, and a second retry layer would multiply attempts.
+                    if isinstance(exc, ConflictError) or node_name in WRITE_NODES or attempt >= NODE_RETRIES:
                         return await _fail(tracker, state, node_name, agent_name, exc)
                     attempt += 1
                     tracker.retry_count = attempt
-                    await asyncio.sleep(ctx.settings.retry_backoff_seconds * attempt)
+                    await asyncio.sleep(backoff_delay(ctx.settings.retry_backoff_seconds, attempt))
                 except Exception as exc:  # noqa: BLE001 - every agent failure is recorded and routed
                     return await _fail(tracker, state, node_name, agent_name, exc)
 

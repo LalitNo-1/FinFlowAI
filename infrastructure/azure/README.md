@@ -12,7 +12,7 @@ only creates or changes resources with `--confirm`; it never deletes or restarts
 |----------|---------|---------------------|
 | Log Analytics + Application Insights | logs, traces, metrics | pay per GB ingested |
 | User-assigned managed identities | backend (data-plane roles) and frontend (AcrPull only) | free |
-| Key Vault (RBAC) | `finflow-jwt-secret`, `finflow-database-url` | per operation |
+| Key Vault (RBAC) | `finflow-jwt-secret`, `finflow-database-url`, `finflow-entra-client-secret` | per operation |
 | PostgreSQL Flexible Server 16 | app data + LangGraph checkpoints | `Standard_B1ms` Burstable, 32 GB |
 | Service Bus namespace + `finflow-alerts` queue | alert queue, 5 deliveries then dead-letter | Basic |
 | Storage account + `finflow-evidence` container | evidence packet exports | Standard LRS |
@@ -56,6 +56,11 @@ az login
 export FINFLOW_PG_PASSWORD='<strong password>' FINFLOW_JWT_SECRET="$(openssl rand -hex 32)"
 ```
 
+For `prod`, register the console in Entra ID (web app, redirect URI `https://<console host>/api/v1/auth/sso/callback`) and
+also export `FINFLOW_ENTRA_TENANT_ID`, `FINFLOW_ENTRA_CLIENT_ID` and `FINFLOW_ENTRA_CLIENT_SECRET`; the script stops
+without them. The host is known after the first deployment, so add the redirect URI then. Afterwards create the first
+admin with `python -m app.manage_users add` in the backend container.
+
 1. **Preview** (no changes):
 
 ```bash
@@ -80,7 +85,7 @@ scripts/azure_deploy.sh --rg rg-finflow-dev --env dev --tag v1 --push --confirm
 scripts/azure_deploy.sh --rg rg-finflow-dev --env dev --tag v1 --apps --confirm
 ```
 
-The output includes `frontendUrl`. With `seedDemoData = true` (dev only) the synthetic dataset and demo
+The output includes `frontendUrl`. If you set `seedDemoData = true` (dev only; off by default) the synthetic dataset and demo
 accounts are created on first start.
 
 ## Configuration mapping
@@ -100,13 +105,13 @@ accounts are created on first start.
 (federated credential, no client secret). Required settings per environment:
 
 * variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`,
-  optional `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`
-* secrets: `FINFLOW_PG_PASSWORD`, `FINFLOW_JWT_SECRET`
+  `FINFLOW_ENTRA_TENANT_ID`, `FINFLOW_ENTRA_CLIENT_ID` (prod), optional `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`
+* secrets: `FINFLOW_PG_PASSWORD`, `FINFLOW_JWT_SECRET`, `FINFLOW_ENTRA_CLIENT_SECRET` (prod)
 
 ## Operating
 
 * Logs: `az containerapp logs show -g <rg> -n ca-finflow-dev-api --follow`
-* Kill switch / queue pause: Connector Health page (supervisor/admin) — no redeploy needed.
+* Kill switch / queue pause: Connectors page (supervisor/admin) — no redeploy needed.
 * Dead letters: Service Bus `finflow-alerts/$deadletterqueue` (transport failures) and the in-app
   dead-letter list (schema failures, replayable from the API).
 * Teardown is intentionally not scripted. Delete the resource group yourself when you are sure.

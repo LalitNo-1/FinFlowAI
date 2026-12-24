@@ -11,7 +11,7 @@ export function Tip({ content, children }: { content: ReactNode; children: React
     <TooltipPrimitive.Root delayDuration={150}>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content sideOffset={4} className="z-50 max-w-xs rounded bg-navy-900 px-2 py-1 text-xs text-white shadow">
+        <TooltipPrimitive.Content sideOffset={4} className="z-50 max-w-xs rounded border border-border bg-surface-sunken px-2 py-1 text-xs text-ink">
           {content}
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>

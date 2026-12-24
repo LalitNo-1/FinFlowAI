@@ -28,6 +28,7 @@ class ActionType(str, enum.Enum):
     ESCALATE_CASE = "ESCALATE_CASE"
     NOTIFY_ANALYST = "NOTIFY_ANALYST"
     RECORD_DISPOSITION = "RECORD_DISPOSITION"
+    APPROVE_DISPOSITION = "APPROVE_DISPOSITION"
     # Prohibited adverse / financial actions
     FREEZE_ACCOUNT = "FREEZE_ACCOUNT"
     PLACE_PAYMENT_HOLD = "PLACE_PAYMENT_HOLD"
@@ -67,6 +68,7 @@ HUMAN_ALLOWED: dict[str, Permission] = {
     ActionType.UPDATE_CASE.value: Permission.INVESTIGATE,
     ActionType.ASSIGN_CASE.value: Permission.ASSIGN_CASE,
     ActionType.RECORD_DISPOSITION.value: Permission.DISPOSITION_CASE,
+    ActionType.APPROVE_DISPOSITION.value: Permission.APPROVE_DISPOSITION,
     ActionType.ESCALATE_CASE.value: Permission.DISPOSITION_CASE,
     ActionType.REQUEST_ADDITIONAL_INFORMATION.value: Permission.INVESTIGATE,
     ActionType.NOTIFY_ANALYST.value: Permission.INVESTIGATE,

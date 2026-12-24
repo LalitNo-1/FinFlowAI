@@ -10,7 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, IdMixin, JSONType, TimestampMixin, UTCDateTime, utcnow
@@ -84,11 +84,17 @@ class Transaction(IdMixin, TimestampMixin, Base):
     channel: Mapped[str] = mapped_column(String(20), default="CARD_NOT_PRESENT")
     status: Mapped[str] = mapped_column(String(20), default="AUTHORIZED")
     ip_country: Mapped[str | None] = mapped_column(String(2))
+    # Facts supplied by the raw transaction feed. NULL means the source did not say, which is not the same as "no".
+    authentication_result: Mapped[str | None] = mapped_column(String(10))
+    reported_unauthorized: Mapped[bool | None] = mapped_column(Boolean)
     occurred_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
 
     alerts: Mapped[list[RiskAlert]] = relationship(back_populates="transaction")
 
-    __table_args__ = (Index("ix_transactions_account_time", "account_token", "occurred_at"),)
+    __table_args__ = (
+        Index("ix_transactions_account_time", "account_token", "occurred_at"),
+        Index("ix_transactions_device_time", "device_ref", "occurred_at"),
+    )
 
 
 class InvestigationCase(IdMixin, TimestampMixin, Base):
@@ -116,6 +122,8 @@ class InvestigationCase(IdMixin, TimestampMixin, Base):
     disposition_note: Mapped[str | None] = mapped_column(Text)
     disposition_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     disposition_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Second person who approved the disposition (dual control); NULL when the decision did not need one.
+    disposition_approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     policy_version: Mapped[str | None] = mapped_column(String(40))
     verification_status: Mapped[str | None] = mapped_column(String(20))
     verification_detail: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
@@ -215,6 +223,9 @@ class RiskAnalysis(IdMixin, TimestampMixin, Base):
     llm_provider: Mapped[str] = mapped_column(String(40))
     llm_model: Mapped[str | None] = mapped_column(String(80))
     llm_output_valid: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Frozen copy of the evidence records this analysis was based on. Evidence rows are refreshed in place by
+    # later runs; this snapshot keeps every analysis version traceable to exactly what it saw.
+    evidence_snapshot: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONType)
 
     case: Mapped[InvestigationCase] = relationship(back_populates="analyses")
 
@@ -248,6 +259,8 @@ class Approval(IdMixin, TimestampMixin, Base):
     case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("investigation_cases.id"), index=True)
     action_type: Mapped[str] = mapped_column(String(60))
     proposed_by: Mapped[str] = mapped_column(String(80))
+    proposed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))  # set for dual-control proposals
+    case_version: Mapped[int | None] = mapped_column(Integer)  # the case state the proposer was looking at
     status: Mapped[str] = mapped_column(String(20), default=ApprovalStatus.PENDING.value, index=True)
     reason: Mapped[str | None] = mapped_column(Text)
     policy_version: Mapped[str] = mapped_column(String(40))
@@ -312,3 +325,102 @@ class SystemControl(IdMixin, TimestampMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     reason: Mapped[str | None] = mapped_column(Text)
     updated_by: Mapped[str | None] = mapped_column(String(120))
+
+
+class CaseUpdateReceipt(IdMixin, TimestampMixin, Base):
+    """Durable record of every idempotency key applied to a case (one row per key, never pruned), so a late
+    retry of any earlier write is still recognised as already applied."""
+
+    __tablename__ = "case_update_receipts"
+    __table_args__ = (UniqueConstraint("case_id", "update_key", name="uq_case_update_receipt"),)
+
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("investigation_cases.id", ondelete="CASCADE"), index=True)
+    update_key: Mapped[str] = mapped_column(String(200))
+
+
+class LoginAttempt(Base):
+    """Shared sign-in throttle state (all API replicas see the same counters). Keyed by a hash of the email,
+    so the table does not become a list of addresses people tried."""
+
+    __tablename__ = "login_attempts"
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    window_started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class IdentityLink(IdMixin, TimestampMixin, Base):
+    """Maps one Microsoft Entra ID person (directory + object ID) to one FinFlow user. Roles always come from the
+    FinFlow user, never from token claims, and a person with no link cannot sign in."""
+
+    __tablename__ = "identity_links"
+    __table_args__ = (UniqueConstraint("directory_id", "object_id", name="uq_identity_directory_object"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    directory_id: Mapped[str] = mapped_column(String(36))
+    object_id: Mapped[str] = mapped_column(String(36))
+
+
+class SsoSignIn(Base):
+    """One in-progress single sign-on attempt. Secrets the browser holds (state, hand-off code) are stored hashed."""
+
+    __tablename__ = "sso_sign_ins"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(64))
+    code_verifier: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    callback_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    handoff_hash: Mapped[str | None] = mapped_column(String(64))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+
+class IntegrationClient(IdMixin, TimestampMixin, Base):
+    """A machine allowed to submit raw transactions. The credential is shown once and stored only as a hash."""
+
+    __tablename__ = "integration_clients"
+
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class TransactionEvent(IdMixin, TimestampMixin, Base):
+    """Receipt for one raw transaction: makes intake idempotent and records which signals were derived from it."""
+
+    __tablename__ = "transaction_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, unique=True)
+    transaction_ref: Mapped[str] = mapped_column(String(40), unique=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("integration_clients.id"), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    signals: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    rule_set_version: Mapped[str] = mapped_column(String(40))
+    # Alert events still to be handed to alert intake (outbox). Emptied once they are stored as alerts.
+    outbox: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    outbox_pending: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+
+
+class RiskPolicyVersion(IdMixin, TimestampMixin, Base):
+    """A versioned set of risk thresholds and the references behind them. Written by one person and published by
+    another; a published version is never edited, so any past score can be traced to the exact rules it used."""
+
+    __tablename__ = "risk_policy_versions"
+    __table_args__ = (  # at most one published version, whatever two publishers do at the same moment
+        Index("uq_risk_policy_one_published", "status", unique=True, postgresql_where=text("status = 'PUBLISHED'"),
+              sqlite_where=text("status = 'PUBLISHED'")),
+    )
+
+    version: Mapped[str] = mapped_column(String(40), unique=True)
+    status: Mapped[str] = mapped_column(String(12), default="DRAFT", index=True)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    references: Mapped[list[dict[str, Any]]] = mapped_column("reference_list", JSONType, default=list)
+    change_note: Mapped[str] = mapped_column(Text)
+    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    published_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    published_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    retired_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

@@ -17,7 +17,15 @@ from sqlalchemy import func, select, update
 
 from app.agents.base import AGENT_CASE_ORCHESTRATOR, AgentContext
 from app.agents.risk_rules import priority_for
-from app.connectors.case_management import CaseCreateCommand, CaseManagementAPI, WriteReceipt, lock_case, write_with_reconciliation
+from app.connectors.case_management import (
+    CaseCreateCommand,
+    CaseManagementAPI,
+    WriteReceipt,
+    add_update_receipt,
+    has_update_receipt,
+    lock_case,
+    write_with_reconciliation,
+)
 from app.core.security import Role
 from app.database.base import utcnow
 from app.models import Approval, InvestigationCase, RiskAlert, User
@@ -270,9 +278,10 @@ class CaseOrchestratorAgent:
             if case is None:
                 return
             applied = list((case.action_receipt or {}).get("applied_update_keys", []))
-            if key and key in applied:
+            if key and (key in applied or await has_update_receipt(s, case_id, key)):
                 return  # this escalation was already applied by an earlier attempt of the same run (resume/replay)
             if key:
+                add_update_receipt(s, case_id, key)
                 case.action_receipt = {**(case.action_receipt or {}), "applied_update_keys": [*applied, key][-50:]}
             prev = {"status": case.status}
             case.status = CaseStatus.ESCALATED.value

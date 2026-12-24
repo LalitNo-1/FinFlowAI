@@ -53,7 +53,7 @@ export default function AlertsPage() {
   return (
     <div>
       <PageHeader title="Alert management" description="Suspicious-transaction alerts from the risk feed. Alerts are validated, deduplicated and correlated automatically; no chat prompt is required."
-        actions={can("replay_alerts") && <Button onClick={() => setReplayOpen(true)}><Play />Replay scenario</Button>} />
+        actions={can("replay_alerts") && !!scenarios.data?.length && <Button onClick={() => setReplayOpen(true)}><Play />Replay scenario</Button>} />
 
       {lastReplay && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm">
@@ -98,8 +98,8 @@ export default function AlertsPage() {
                 <TD className="max-w-[180px] truncate text-ink-muted">{al.merchant_name ?? al.merchant_ref ?? "—"}</TD>
                 <TD className="text-ink-muted tabular">{dateTime(al.occurred_at)}</TD>
                 <TD><RiskBadge level={al.severity} /></TD>
-                <TD><div className="flex max-w-[260px] flex-wrap items-center gap-1"><span className="mono text-xs text-ink">{al.rule_code}</span>
-                  {al.risk_signals.filter((s) => s !== al.rule_code).slice(0, 2).map((s) => <Badge key={s} tone="blue">{s.replace(/_/g, " ").toLowerCase()}</Badge>)}</div></TD>
+                <TD><div className="flex max-w-[340px] items-center gap-2"><span className="mono text-xs text-ink">{al.rule_code}</span>
+                  <span className="truncate text-xs text-ink-muted">{al.risk_signals.filter((s) => s !== al.rule_code).slice(0, 2).map((s) => s.replace(/_/g, " ").toLowerCase()).join(", ")}</span></div></TD>
                 <TD><CorrelationBadge status={al.correlation_status} /></TD>
                 <TD><AlertStatusBadge status={al.investigation_status} /></TD>
                 <TD className="mono text-xs">{al.case_ref ? <span className="text-brand-700">{al.case_ref}</span> : "—"}</TD>
@@ -127,7 +127,7 @@ export default function AlertsPage() {
         )}>
         {a ? (
           <div className="space-y-5">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
               <RiskBadge level={a.severity} /><CorrelationBadge status={a.correlation_status} /><AlertStatusBadge status={a.investigation_status} />
               {a.risk_signals.map((s) => <Badge key={s} tone="blue">{s.replace(/_/g, " ")}</Badge>)}
             </div>
