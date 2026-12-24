@@ -97,6 +97,9 @@ Authentication is JWT (HS256) with bcrypt-hashed passwords. Tokens carry and req
 holds across every API replica. Unknown e-mails take the same bcrypt time. Invalid, expired or revoked-user
 tokens are audited as `AUTHENTICATION_REJECTED` (reason and endpoint only, never the token); requests with no
 token are not, to keep probes out of the audit log. nginx also rate-limits `/auth/login` per client.
+Sign-up (`/auth/signup`, off with Entra) stores a request that grants nothing until an administrator approves it and
+chooses the role. The answer is the same when the e-mail is taken, a waiting request is never overwritten, at most 100
+can wait, and nginx rate-limits it. E-mail ownership is not verified, so administrators confirm with the person.
 `/auth/users` shows other users' e-mail addresses only to roles that can assign cases. Demo accounts exist
 only in the synthetic seed.
 
@@ -149,5 +152,5 @@ endpoint, **not yet a live directory**; multi-factor rules are set in Entra.
 
 ## 6. Reporting a vulnerability
 
-This is an internship MVP with synthetic data. Report issues to the repository owner privately rather
+This is an internship project; the bank connectors other than the transaction feed are simulated. Report issues to the repository owner privately rather
 than in a public issue.

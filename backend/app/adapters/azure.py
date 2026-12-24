@@ -6,9 +6,11 @@ no secrets are stored in code or images.
 """
 from __future__ import annotations
 
+import logging
 import os
+from typing import Any
 
-from app.core.logging import get_logger
+from app.core.logging import ContextFilter, get_logger
 
 log = get_logger("finflow.azure")
 
@@ -41,9 +43,12 @@ def load_keyvault_secrets() -> int:  # pragma: no cover - requires Azure
             os.environ[env_name] = client.get_secret(secret_name).value or ""
             loaded += 1
         except Exception as exc:  # noqa: BLE001
-            log.error("key vault secret not loaded", extra={"secret": secret_name, "error": type(exc).__name__})
+            detail = {"secret": secret_name, "error": type(exc).__name__}
             if env_name in REQUIRED_SECRETS:
+                log.error("required key vault secret not loaded", extra=detail)
                 missing.append(env_name)
+            else:
+                log.info("optional key vault secret not present", extra=detail)
     if missing:
         # Fail closed: starting without these would fall back to public local defaults.
         raise RuntimeError(f"required secrets unavailable from Key Vault: {', '.join(missing)}")
@@ -58,7 +63,17 @@ def configure_telemetry() -> bool:  # pragma: no cover - requires Azure
         from azure.monitor.opentelemetry import configure_azure_monitor
 
         configure_azure_monitor(connection_string=conn, logger_name="finflow")
+        # The exporter's handler sees records before the console handler, so it needs its own redaction.
+        for handler in logging.getLogger("finflow").handlers:
+            handler.addFilter(ContextFilter())
         return True
     except ImportError:
         log.warning("azure-monitor-opentelemetry not installed; telemetry disabled")
         return False
+
+
+def instrument_app(app: Any) -> None:
+    """Request telemetry. Sign-in URLs carry one-time codes and probes are noise, so both are left out."""
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="auth/sso,/health")

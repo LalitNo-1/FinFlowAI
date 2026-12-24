@@ -8,6 +8,7 @@ and the LLM has no tool access: it can only return text that deterministic code 
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -167,7 +168,7 @@ class AzureOpenAIProvider:
         if settings.azure_openai_api_key:
             kwargs["api_key"] = settings.azure_openai_api_key
         else:  # managed identity
-            from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+            from azure.identity.aio import DefaultAzureCredential, get_bearer_token_provider
 
             kwargs["azure_ad_token_provider"] = get_bearer_token_provider(
                 DefaultAzureCredential(), "https://cognitiveservices.azure.com/.default"
@@ -181,16 +182,23 @@ class AzureOpenAIProvider:
             "Context (system-verified):\n" + _json_for_prompt(trusted)
             + "\n<untrusted_data>\n" + _json_for_prompt(untrusted) + "\n</untrusted_data>"
         )
+        from openai import BadRequestError
+
+        request: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt.format(schema=json.dumps(schema.model_json_schema()))},
+                {"role": "user", "content": user},
+            ],
+            "response_format": {"type": "json_object"},
+        }
         try:
-            resp = await self._client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": system_prompt.format(schema=json.dumps(schema.model_json_schema()))},
-                    {"role": "user", "content": user},
-                ],
-                response_format={"type": "json_object"},
-                temperature=0,
-            )
+            try:
+                resp = await self._client.chat.completions.create(**request, temperature=0)
+            except BadRequestError as exc:
+                if "temperature" not in str(exc):
+                    raise
+                resp = await self._client.chat.completions.create(**request)  # reasoning models accept only their default
         except Exception as exc:  # network/auth/quota
             raise LLMUnavailable(f"Azure OpenAI call failed: {type(exc).__name__}") from exc
         content = resp.choices[0].message.content or "{}"
@@ -201,6 +209,12 @@ class AzureOpenAIProvider:
 
 
 _override: LLMProvider | None = None
+
+
+@lru_cache(maxsize=1)
+def _azure_provider() -> AzureOpenAIProvider:
+    """One client per process: it owns a connection pool and a cached managed-identity token."""
+    return AzureOpenAIProvider(get_settings())
 
 
 def set_llm_provider(provider: LLMProvider | None) -> None:
@@ -215,7 +229,7 @@ def get_llm_provider() -> LLMProvider:
     settings = get_settings()
     if settings.llm_provider == "azure_openai":
         try:
-            return AzureOpenAIProvider(settings)
+            return _azure_provider()
         except LLMUnavailable as exc:
             log.warning("falling back to mock LLM provider", extra={"reason": str(exc)})
     return MockLLMProvider()

@@ -86,6 +86,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: az bicep install
       - run: az bicep build --file infrastructure/bicep/main.bicep --stdout > /dev/null
+      - name: Parameter files match the template
+        env:
+          FINFLOW_PG_PASSWORD: ci-only
+          FINFLOW_JWT_SECRET: ci-only-secret-ci-only-secret-0123456789
+          FINFLOW_IMAGE_TAG: ci
+          FINFLOW_ENTRA_TENANT_ID: ci
+          FINFLOW_ENTRA_CLIENT_ID: ci
+          FINFLOW_ENTRA_CLIENT_SECRET: ci
+          FINFLOW_ALERT_EMAIL: ci@example.com
+        run: |
+          for e in dev prod; do az bicep build-params --file infrastructure/azure/$e.bicepparam --stdout > /dev/null; done
+      - name: Azure backend image can create every Azure client
+        run: |
+          docker build -t api --build-arg INSTALL_AZURE=true backend
+          docker run --rm -v "$PWD/scripts/azure_image_check.py:/check.py:ro" -e PYTHONPATH=/app --entrypoint python api /check.py
 
   e2e:
     name: Docker Compose end-to-end smoke

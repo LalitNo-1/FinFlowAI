@@ -25,5 +25,6 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
+output logAnalyticsId string = logs.id
 output logAnalyticsName string = logs.name
 output appInsightsConnectionString string = appInsights.properties.ConnectionString

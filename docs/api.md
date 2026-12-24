@@ -3,7 +3,7 @@
 Base path: `/api/v1`. Interactive OpenAPI docs: `http://localhost:8010/api/docs`
 (schema at `/api/openapi.json`) — served only when `ENVIRONMENT=local`, and never through the frontend proxy.
 
-All endpoints except `GET /health`, `POST /auth/login`, `GET /auth/config` and `/auth/sso/*` require `Authorization: Bearer <jwt>`.
+All endpoints except `GET /health`, `POST /auth/login`, `POST /auth/signup`, `GET /auth/config` and `/auth/sso/*` require `Authorization: Bearer <jwt>`.
 Permissions are enforced on the backend (see [security.md](security.md#rbac)); a denied request returns
 `403 permission_denied` and is written to the audit log as `ACCESS_DENIED`.
 
@@ -34,11 +34,15 @@ Permissions are enforced on the backend (see [security.md](security.md#rbac)); a
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/auth/config` | `{mode: "local" or "entra"}`, so the console shows the right sign-in |
+| GET | `/auth/config` | `{mode: "local" or "entra", first_account}`, so the console shows the right sign-in |
 | GET | `/auth/sso/start` | redirect to Microsoft (authorization code + PKCE) |
 | GET | `/auth/sso/callback` | Microsoft returns here; redirects to `/login#sso=<single-use code>` or `#sso_error=failed` / `not_linked` |
 | POST | `/auth/sso/exchange` | `{code}` → same response as login; valid once, only in the browser that started the sign-in |
 | POST | `/auth/login` | refused when `AUTH_MODE=entra`. `{email, password}` → `{access_token, token_type, expires_in, user}` |
+| POST | `/auth/signup` | public, `AUTH_MODE=local` only. `{email, full_name, password}` → `{status: "pending"}`; `"active"` only for the first account on a local installation |
+| GET | `/auth/signups` | manage_users (admin): sign-ups waiting for approval |
+| POST | `/auth/signups/{id}/approve` | manage_users: `{role}` → creates the account |
+| POST | `/auth/signups/{id}/decline` | manage_users: deletes the request |
 | GET | `/auth/me` | current user + permission list |
 | GET | `/auth/users` | active users (for assignment) |
 

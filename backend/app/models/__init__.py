@@ -16,6 +16,7 @@ from app.models.entities import (
     RiskAlert,
     RiskAnalysis,
     RiskPolicyVersion,
+    SignupRequest,
     SsoSignIn,
     SystemControl,
     Transaction,
@@ -26,5 +27,5 @@ from app.models.entities import (
 __all__ = [
     "AgentExecution", "Approval", "AuditLog", "Base", "CaseUpdateReceipt", "LoginAttempt", "ConnectorStatus", "DeadLetter", "Device", "Evidence",
     "InvestigationCase", "Merchant", "RiskAlert", "RiskAnalysis", "SystemControl", "Transaction", "User",
-    "IdentityLink", "IntegrationClient", "RiskPolicyVersion", "SsoSignIn", "TransactionEvent",
+    "IdentityLink", "IntegrationClient", "RiskPolicyVersion", "SignupRequest", "SsoSignIn", "TransactionEvent",
 ]

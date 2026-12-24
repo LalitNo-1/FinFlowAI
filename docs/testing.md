@@ -35,6 +35,10 @@ stack + `e2e_smoke.py`.
 | `tests/integration/test_api.py` | HTTP API, RBAC, dispositions, listing/filters, dashboard, connectors/controls |
 | `tests/integration/test_review_fixes.py` | regressions from the architecture review: object-level authz (unassigned / escalated / override), interrupted disposition resume, login lockout, `alert_ref` conflict, dead-letter replay convergence, rank sorting, export key, escalation kept on new alerts, batch dedupe, run lease, kill switch before the case write + stale-step recovery, no duplicate analysis on resume |
 | `tests/integration/test_agent_audit.py` | each read-back verification check can fail; ungrounded LLM hypotheses rejected; policy-approved escalation recommendation carried out |
+| `tests/unit/test_service_bus_queue.py` | Service Bus consumer with a stand-in SDK: complete, abandon, reschedule, pause |
+| `tests/integration/test_azure_readiness.py` | production startup rules, readiness, first administrator |
+| `tests/integration/test_signup.py` | sign-up, approval, limits |
+| `scripts/azure_image_check.py` | every Azure client can be created inside the Azure image (CI) |
 | `tests/unit/test_llm_azure_provider.py` | Azure OpenAI provider contract with a fake client: request shape, delimiter escaping, invalid/verdict/extra-field output rejected, transport failure → fallback |
 | `tests/integration/test_production_readiness.py` | failure after case creation escalates; replayed verification; idempotent escalation; duplicate-event re-dispatch; stale sweeper; held-run message kept; submitted-alert isolation; every committed case write audited (incl. timeout-after-write); injected text never sent to the model; contradicting narrative rejected |
 | `tests/unit/test_injection_and_grounding.py` | obfuscated/encoded/social-engineering injection detected; no false positives on ordinary source text; trusted/untrusted prompt split; verdict checks on every model field; NEW_DEVICE honest when history is unavailable |

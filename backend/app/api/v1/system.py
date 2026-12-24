@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select, text
 
 from app.adapters.queue import get_queue
@@ -35,6 +35,16 @@ async def health(db: DB) -> dict[str, Any]:
     # Unauthenticated (probes): status only — no environment, provider or version fingerprinting.
     return {"status": "ok" if db_ok else "degraded", "database": "ok" if db_ok else "unreachable",
             "db_latency_ms": int((time.perf_counter() - t0) * 1000), "time": utcnow().isoformat()}
+
+
+@router.get("/health/ready", summary="Readiness: 503 while the database is unreachable")
+async def ready(db: DB, response: Response) -> dict[str, str]:
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception:  # noqa: BLE001
+        response.status_code = 503
+        return {"status": "unavailable"}
+    return {"status": "ok"}
 
 
 @router.get("/system/info", summary="Platform configuration (authenticated)", dependencies=[Depends(require(Permission.VIEW_CONNECTORS))])

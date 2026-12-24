@@ -31,16 +31,19 @@ class AzureBlobStore:  # pragma: no cover - requires Azure
     name = "azure_blob"
 
     def __init__(self, account_url: str, container: str) -> None:
-        from azure.identity.aio import DefaultAzureCredential
-        from azure.storage.blob.aio import BlobServiceClient
-
-        self._svc = BlobServiceClient(account_url=account_url, credential=DefaultAzureCredential())
+        self._account_url = account_url
         self._container = container
 
     async def put_json(self, key: str, data: dict[str, Any]) -> str:
-        blob = self._svc.get_blob_client(self._container, key)
-        await blob.upload_blob(json.dumps(data, default=str), overwrite=True, content_type="application/json")
-        return blob.url
+        from azure.identity.aio import DefaultAzureCredential
+        from azure.storage.blob import ContentSettings
+        from azure.storage.blob.aio import BlobServiceClient
+
+        async with DefaultAzureCredential() as cred, BlobServiceClient(account_url=self._account_url, credential=cred) as svc:
+            blob = svc.get_blob_client(self._container, key)
+            await blob.upload_blob(json.dumps(data, default=str), overwrite=True,
+                                   content_settings=ContentSettings(content_type="application/json"))
+            return blob.url
 
 
 def get_blob_store() -> BlobStore:

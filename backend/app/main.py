@@ -12,17 +12,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.adapters.azure import configure_telemetry, load_keyvault_secrets
+from app.adapters.azure import configure_telemetry, instrument_app
+from app.core.config import get_settings
 from app.core.errors import FinFlowError
 from app.core.logging import configure_logging, correlation_id_var, get_logger
 
-load_keyvault_secrets()  # no-op locally; loads secrets from Key Vault when FINFLOW_PROFILE=azure
-
-from app.core.config import get_settings  # noqa: E402
-
 settings = get_settings()
 configure_logging(settings.log_level)
-configure_telemetry()
+telemetry = configure_telemetry()
 log = get_logger("finflow.api")
 
 
@@ -85,6 +82,8 @@ app = FastAPI(
     redoc_url="/api/redoc" if settings.environment == "local" else None,
     openapi_url="/api/openapi.json" if settings.environment == "local" else None,
 )
+if telemetry:
+    instrument_app(app)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
                    expose_headers=["X-Correlation-ID"])
 

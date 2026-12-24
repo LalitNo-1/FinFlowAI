@@ -22,6 +22,18 @@ param azureOpenAiDeployment string
 param seedDemoData bool
 param entraTenantId string
 param entraClientId string
+param firstAdminEmail string
+param firstAdminName string
+param firstAdminObjectId string
+@description('Empty: no private network. Cannot be changed after the environment is created.')
+param appsSubnetId string = ''
+param zoneRedundant bool = false
+param minReplicas int = 1
+param maxBackendReplicas int = 3
+@description('Connections per backend replica, sized for the database tier.')
+param dbPoolSize int
+param dbMaxOverflow int
+param checkpointerPoolSize int
 
 var backendName = 'ca-${baseName}-api'
 var frontendName = 'ca-${baseName}-web'
@@ -33,6 +45,9 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   location: location
   tags: tags
   properties: {
+    workloadProfiles: [{ name: 'Consumption', workloadProfileType: 'Consumption' }]
+    vnetConfiguration: empty(appsSubnetId) ? null : { infrastructureSubnetId: appsSubnetId, internal: false }
+    zoneRedundant: zoneRedundant && !empty(appsSubnetId)
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -43,6 +58,7 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
+// The console's address is stable for the life of the environment.
 var frontendOrigin = 'https://${frontendName}.${env.properties.defaultDomain}'
 
 var useEntra = !empty(entraTenantId)
@@ -57,6 +73,7 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
   }
   properties: {
     managedEnvironmentId: env.id
+    workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
       ingress: {
@@ -66,13 +83,9 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: true      // internal hop frontend -> backend inside the environment
       }
       registries: [{ server: registryServer, identity: identityId }]
-      secrets: concat([
-        { name: 'jwt-secret', keyVaultUrl: '${keyVaultUri}secrets/finflow-jwt-secret', identity: identityId }
-        { name: 'database-url', keyVaultUrl: '${keyVaultUri}secrets/finflow-database-url', identity: identityId }
-        { name: 'appinsights', value: appInsightsConnectionString }
-      ], useEntra ? [
-        { name: 'entra-client-secret', keyVaultUrl: '${keyVaultUri}secrets/finflow-entra-client-secret', identity: identityId }
-      ] : [])
+      // JWT_SECRET, DATABASE_URL and the Entra secret are not here: the app reads them from Key Vault at start with
+      // its managed identity, which also works when the vault is reachable only through the private network.
+      secrets: [{ name: 'appinsights', value: appInsightsConnectionString }]
     }
     template: {
       containers: [
@@ -84,8 +97,6 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'FINFLOW_PROFILE', value: 'azure' }
             { name: 'ENVIRONMENT', value: environmentName }
             { name: 'AZURE_CLIENT_ID', value: identityClientId }
-            { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'JWT_SECRET', secretRef: 'jwt-secret' }
             { name: 'KEYVAULT_URL', value: keyVaultUri }
             { name: 'CHECKPOINTER', value: 'postgres' }
             { name: 'QUEUE_BACKEND', value: 'azure_servicebus' }
@@ -98,35 +109,49 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_OPENAI_ENDPOINT', value: azureOpenAiEndpoint }
             { name: 'AZURE_OPENAI_DEPLOYMENT', value: azureOpenAiDeployment }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', secretRef: 'appinsights' }
+            { name: 'APPLICATIONINSIGHTS_STATSBEAT_DISABLED_ALL', value: 'true' } // no SDK usage statistics to Microsoft
             { name: 'CORS_ORIGINS', value: frontendOrigin }
-            { name: 'SEED_ON_START', value: string(seedDemoData) }
+            { name: 'SEED_ON_START', value: seedDemoData ? 'true' : 'false' }
+            { name: 'DB_POOL_SIZE', value: string(dbPoolSize) }
+            { name: 'DB_MAX_OVERFLOW', value: string(dbMaxOverflow) }
+            { name: 'CHECKPOINTER_POOL_SIZE', value: string(checkpointerPoolSize) }
             { name: 'LOG_LEVEL', value: 'INFO' }
           ], useEntra ? [
             { name: 'AUTH_MODE', value: 'entra' }
             { name: 'ENTRA_TENANT_ID', value: entraTenantId }
             { name: 'ENTRA_CLIENT_ID', value: entraClientId }
-            { name: 'ENTRA_CLIENT_SECRET', secretRef: 'entra-client-secret' }
             { name: 'ENTRA_REDIRECT_URI', value: '${frontendOrigin}/api/v1/auth/sso/callback' }
+            { name: 'FIRST_ADMIN_EMAIL', value: firstAdminEmail }
+            { name: 'FIRST_ADMIN_NAME', value: firstAdminName }
+            { name: 'FIRST_ADMIN_OBJECT_ID', value: firstAdminObjectId }
           ] : [])
           probes: [
             {
-              type: 'Liveness'
+              type: 'Startup' // database migrations run first; allow up to 5 minutes (10 is Azure's maximum threshold)
               httpGet: { path: '/api/v1/health', port: 8000 }
-              initialDelaySeconds: 20
-              periodSeconds: 15
+              periodSeconds: 30
+              timeoutSeconds: 5
+              failureThreshold: 10
             }
             {
-              type: 'Readiness'
+              type: 'Liveness'
               httpGet: { path: '/api/v1/health', port: 8000 }
-              initialDelaySeconds: 10
+              periodSeconds: 15
+              timeoutSeconds: 5
+              failureThreshold: 4
+            }
+            {
+              type: 'Readiness' // no traffic while the database is unreachable
+              httpGet: { path: '/api/v1/health/ready', port: 8000 }
               periodSeconds: 10
+              timeoutSeconds: 5
             }
           ]
         }
       ]
       scale: {
-        minReplicas: 1 // keeps the Service Bus consumer running
-        maxReplicas: 3
+        minReplicas: minReplicas // at least 1: it also consumes the alert queue
+        maxReplicas: maxBackendReplicas
         rules: [{ name: 'http', http: { metadata: { concurrentRequests: '50' } } }]
       }
     }
@@ -143,6 +168,7 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
   }
   properties: {
     managedEnvironmentId: env.id
+    workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
       ingress: {
@@ -163,10 +189,13 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
           probes: [{ type: 'Liveness', httpGet: { path: '/healthz', port: 8080 }, periodSeconds: 30 }]
         }
       ]
-      scale: { minReplicas: 1, maxReplicas: 3 }
+      scale: { minReplicas: minReplicas, maxReplicas: 3 }
     }
   }
 }
 
 output frontendUrl string = 'https://${frontend.properties.configuration.ingress.fqdn}'
-output backendInternalHost string = backend.name
+output entraRedirectUri string = '${frontendOrigin}/api/v1/auth/sso/callback'
+output backendName string = backend.name
+output backendId string = backend.id
+output frontendId string = frontend.id

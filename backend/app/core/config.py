@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "postgresql+asyncpg://finflow:finflow@localhost:5432/finflow"
     db_echo: bool = False
+    # Per replica. The server's connection limit must cover (pool + overflow + checkpointer) x replicas, twice during a rollout.
+    db_pool_size: int = Field(default=10, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    checkpointer_pool_size: int = Field(default=10, ge=2)
 
     # LangGraph checkpointing: "postgres" for durable checkpoints, "memory" for tests.
     checkpointer: Literal["postgres", "memory"] = "postgres"
@@ -46,6 +50,11 @@ class Settings(BaseSettings):
     entra_client_id: str | None = None
     entra_client_secret: str | None = None
     entra_redirect_uri: str | None = None  # https://<console host>/api/v1/auth/sso/callback
+
+    # First administrator of an organisation sign-in deployment; ignored once any user exists.
+    first_admin_email: str | None = None
+    first_admin_name: str | None = None
+    first_admin_object_id: str | None = None
 
     # Dispositions that take effect only after a second person approves them (comma-separated; empty = none).
     dual_control_dispositions: Annotated[list[str], NoDecode] = ["CONFIRMED_SUSPICIOUS"]
@@ -101,6 +110,15 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _production_rules(self) -> Settings:
+        if self.environment == "prod":
+            if self.seed_on_start:  # the demo password is published in the repository
+                raise ValueError("SEED_ON_START must be off in production")
+            if self.llm_provider == "azure_openai" and not (self.azure_openai_endpoint and self.azure_openai_deployment):
+                raise ValueError("LLM_PROVIDER=azure_openai needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT")
+        return self
+
+    @model_validator(mode="after")
     def _dual_control_names(self) -> Settings:
         known = {"CONFIRMED_SUSPICIOUS", "FALSE_POSITIVE", "NEEDS_FURTHER_INVESTIGATION", "ESCALATED"}
         unknown = set(self.dual_control_dispositions) - known
@@ -149,4 +167,8 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    # Every entry point (API, migrations, seeding, user management) gets its secrets the same way.
+    from app.adapters.azure import load_keyvault_secrets
+
+    load_keyvault_secrets()  # no-op unless FINFLOW_PROFILE=azure
     return Settings()

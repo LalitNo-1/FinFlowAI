@@ -1,5 +1,6 @@
 # Optional Azure adapters (installed in the Azure image / when FINFLOW_PROFILE=azure)
 azure-identity==1.21.0
+aiohttp==3.11.18  # the async Azure clients (identity, storage) cannot start without it
 azure-keyvault-secrets==4.9.0
 azure-servicebus==7.14.2
 azure-storage-blob==12.25.1

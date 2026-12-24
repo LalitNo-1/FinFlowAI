@@ -25,8 +25,9 @@ async def init_checkpointer() -> Any:
         from psycopg_pool import AsyncConnectionPool
 
         _pool = AsyncConnectionPool(
-            conninfo=settings.psycopg_url, max_size=10, open=False,
-            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            conninfo=settings.psycopg_url, min_size=1, max_size=settings.checkpointer_pool_size, open=False,
+            check=AsyncConnectionPool.check_connection,  # replace connections lost in a database failover
+            kwargs={"autocommit": True, "keepalives_idle": 60, "prepare_threshold": 0, "row_factory": dict_row},
         )
         await _pool.open()
         _saver = AsyncPostgresSaver(_pool)  # type: ignore[arg-type]

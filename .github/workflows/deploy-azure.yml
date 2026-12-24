@@ -15,6 +15,10 @@ on:
         type: boolean
         default: true
 
+# Two deployments to one environment must not overlap.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+
 permissions:
   id-token: write
   contents: read
@@ -31,6 +35,16 @@ jobs:
       FINFLOW_ENTRA_TENANT_ID: ${{ vars.FINFLOW_ENTRA_TENANT_ID }}
       FINFLOW_ENTRA_CLIENT_ID: ${{ vars.FINFLOW_ENTRA_CLIENT_ID }}
       FINFLOW_ENTRA_CLIENT_SECRET: ${{ secrets.FINFLOW_ENTRA_CLIENT_SECRET }}
+      FINFLOW_ADMIN_EMAIL: ${{ vars.FINFLOW_ADMIN_EMAIL }}
+      FINFLOW_ADMIN_NAME: ${{ vars.FINFLOW_ADMIN_NAME }}
+      FINFLOW_ADMIN_OBJECT_ID: ${{ vars.FINFLOW_ADMIN_OBJECT_ID }}
+      FINFLOW_ALERT_EMAIL: ${{ vars.FINFLOW_ALERT_EMAIL }}
+      FINFLOW_LLM_PROVIDER: ${{ vars.FINFLOW_LLM_PROVIDER }}
+      FINFLOW_HIGH_AVAILABILITY: ${{ vars.FINFLOW_HIGH_AVAILABILITY }}
+      FINFLOW_GEO_BACKUP: ${{ vars.FINFLOW_GEO_BACKUP }}
+      FINFLOW_DATABASE_HOST: ${{ vars.FINFLOW_DATABASE_HOST }}
+      FINFLOW_SERVICEBUS_SKU: ${{ vars.FINFLOW_SERVICEBUS_SKU }}
+      AZURE_OPENAI_RESOURCE_ID: ${{ vars.AZURE_OPENAI_RESOURCE_ID }}
       AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
       AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
     steps:

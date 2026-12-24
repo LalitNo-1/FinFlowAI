@@ -32,8 +32,11 @@ docker compose up -d --build
 | API + OpenAPI docs (local only) | http://localhost:8010/api/docs |
 | PostgreSQL | `localhost:5433` (finflow / finflow) |
 
-FinFlow starts empty: no accounts, customers or cases. Create the first administrator (you are asked for a
-password of at least 12 characters):
+FinFlow starts empty: no accounts, customers or cases. Open http://localhost:8080/signup and create your account.
+On a local installation the first account is the administrator. Everyone who signs up later waits until an
+administrator approves them and picks a role under **Users**.
+
+In a deployment the first administrator is always created by an operator (it asks for a password):
 
 ```bash
 docker compose exec backend python -m app.manage_users add --email you@example.com --name "Your Name" --role ADMIN --password

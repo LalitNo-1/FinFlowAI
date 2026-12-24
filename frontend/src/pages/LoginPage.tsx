@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/services/api";
 import { useAuth } from "@/hooks/useAuth";
+import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
@@ -65,11 +66,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-full flex-col-reverse justify-end lg:flex-row lg:justify-start">
-      <div className="flex w-full items-center p-6 sm:p-12 lg:w-[480px] lg:shrink-0">
-        <div className="w-full max-w-sm">
-          <h1 className="text-3xl font-semibold text-ink">Sign in</h1>
-          <p className="mt-1 text-sm text-ink-muted">{sso ? "Use your organisation account." : demo ? "Use a demo account below." : "Sign in with your FinFlow account."}</p>
+    <AuthShell title="Sign in" intro={sso ? "Use your organisation account." : demo ? "Use a demo account below." : "Sign in with your FinFlow account."}>
           {expired && <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">Your session expired. Sign in again to continue.</div>}
           {sso ? (
             <div className="mt-6 space-y-4">
@@ -83,6 +80,8 @@ export default function LoginPage() {
             <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           </form>}
 
+          {config.data?.mode === "local" && <p className="mt-6 text-sm text-ink-muted">No account yet? <Link to="/signup" className="font-medium text-brand-700 hover:underline">Create an account</Link></p>}
+
           {demo && <div className="mt-8">
             <h2 className="text-sm font-semibold text-ink">Demo accounts</h2>
             <p className="mt-1 text-xs text-ink-muted">Synthetic data only. Pick a role to fill in the form. The password is <code className="font-mono text-ink">{DEMO_PASSWORD}</code></p>
@@ -95,15 +94,6 @@ export default function LoginPage() {
               ))}
             </div>
           </div>}
-        </div>
-      </div>
-      <div className="flex flex-1 flex-col justify-between bg-brand-600 p-6 text-white sm:p-12">
-        <p className="text-sm font-medium">Fraud investigation console</p>
-        <div className="mt-10">
-          <p className="text-6xl font-extrabold leading-none tracking-tight sm:text-8xl xl:text-9xl" style={{ fontStretch: "125%" }}>FinFlow</p>
-          <p className="mt-6 hidden max-w-md text-lg leading-snug sm:block">Agents gather the evidence and show where each fact came from. You decide what happened.</p>
-        </div>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

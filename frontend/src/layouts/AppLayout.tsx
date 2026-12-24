@@ -12,6 +12,7 @@ const NAV = [
   { to: "/audit", label: "Audit", perm: "view_audit" },
   { to: "/policies", label: "Risk policy", perm: "view_policy" },
   { to: "/connectors", label: "Connectors", perm: "view_connectors" },
+  { to: "/users", label: "Users", perm: "manage_users" },
 ];
 
 export function Logo() {

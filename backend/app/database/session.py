@@ -19,7 +19,8 @@ def init_engine(url: str | None = None) -> AsyncEngine:
     if db_url.startswith("sqlite"):
         kwargs["connect_args"] = {"timeout": 30}
     else:
-        kwargs.update(pool_size=10, max_overflow=10, pool_pre_ping=True)
+        kwargs.update(pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow, pool_pre_ping=True,
+                      pool_recycle=300)  # idle connections are dropped silently by cloud networks
     _engine = create_async_engine(db_url, **kwargs)
     if db_url.startswith("sqlite"):
         from sqlalchemy import event

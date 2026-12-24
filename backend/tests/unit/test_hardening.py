@@ -44,7 +44,7 @@ def test_default_or_short_jwt_secret_refused_outside_local(env: str, profile: st
     for secret in ("local-dev-only-change-me-please", "x" * 20):
         with pytest.raises(ValidationError):
             Settings(environment=env, FINFLOW_PROFILE=profile, jwt_secret=secret)  # type: ignore[call-arg]
-    Settings(environment=env, FINFLOW_PROFILE=profile, jwt_secret="a" * 64)  # type: ignore[call-arg]
+    Settings(environment=env, FINFLOW_PROFILE=profile, jwt_secret="a" * 64, seed_on_start=False)  # type: ignore[call-arg]
 
 
 async def test_login_throttle_locks_after_repeated_failures(sf: Any) -> None:

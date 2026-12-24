@@ -17,11 +17,11 @@ import asyncio
 import getpass
 import uuid
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.azure import load_keyvault_secrets
-from app.core.security import Role, hash_password
+from app.core.config import Settings
+from app.core.security import Role, hash_password, password_problem
 from app.models import IdentityLink, User
 from app.services.audit import Actor, record_audit
 
@@ -30,10 +30,8 @@ NO_PASSWORD = "!"  # not a valid hash, so password sign-in can never succeed for
 
 def ask_password() -> str:
     pw = getpass.getpass("New password (12 characters or more): ")
-    if len(pw) < 12:
-        raise SystemExit("The password must have at least 12 characters")
-    if len(pw.encode()) > 72:
-        raise SystemExit("The password must be at most 72 bytes")
+    if problem := password_problem(pw):
+        raise SystemExit(problem)
     if getpass.getpass("Repeat the password: ") != pw:
         raise SystemExit("The passwords do not match")
     return hash_password(pw)
@@ -84,6 +82,20 @@ async def run(args: argparse.Namespace, db: AsyncSession, directory_id: str | No
     return f"{args.command}: {user.email} ({user.role})"
 
 
+async def bootstrap(db: AsyncSession, s: Settings) -> str:
+    """First administrator of a deployment with organisation sign-in, named by whoever deploys it. Runs on every start and
+    does nothing once any user exists, so it can neither create a second administrator nor restore a removed one."""
+    if s.auth_mode != "entra" or not s.first_admin_object_id or not s.first_admin_email:
+        return "bootstrap: skipped (needs AUTH_MODE=entra, FIRST_ADMIN_EMAIL and FIRST_ADMIN_OBJECT_ID)"
+    if db.bind.dialect.name == "postgresql":
+        await db.execute(text("SELECT pg_advisory_xact_lock(7401202614)"))  # same lock as sign-up
+    if (await db.execute(select(func.count()).select_from(User))).scalar_one():
+        return "bootstrap: skipped (users exist)"
+    args = parser().parse_args(["add", "--email", s.first_admin_email, "--name", s.first_admin_name or s.first_admin_email,
+                                "--role", Role.ADMIN.value, "--object-id", s.first_admin_object_id])
+    return "bootstrap: " + await run(args, db, s.entra_tenant_id)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m app.manage_users", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
@@ -92,6 +104,7 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument("--role", required=True, choices=[r.value for r in Role])
     add.add_argument("--object-id")
     add.add_argument("--password", action="store_true", help="ask for a password (local sign-in)")
+    sub.add_parser("bootstrap", help="create the first administrator from FIRST_ADMIN_* settings (used at container start)")
     lk = sub.add_parser("link")
     lk.add_argument("--object-id", required=True)
     for sp in (add, lk, sub.add_parser("set-password"), sub.add_parser("deactivate")):
@@ -101,12 +114,12 @@ def parser() -> argparse.ArgumentParser:
 
 async def main() -> None:
     args = parser().parse_args()
-    load_keyvault_secrets()
     from app.core.config import get_settings
     from app.database.session import dispose_engine, get_session_factory
 
     async with get_session_factory()() as db:
-        print(await run(args, db, get_settings().entra_tenant_id))
+        s = get_settings()
+        print(await (bootstrap(db, s) if args.command == "bootstrap" else run(args, db, s.entra_tenant_id)))
     await dispose_engine()
 
 

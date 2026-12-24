@@ -63,7 +63,31 @@ param azureOpenAiDeployment string = ''
 @description('Seed synthetic demo data on startup. Never enable for production.')
 param seedDemoData bool = false
 
-@allowed(['Basic', 'Standard'])
+@description('Resource ID of that Azure OpenAI account. When set, the backend is granted access to it.')
+param azureOpenAiResourceId string = ''
+
+@description('First administrator when Entra sign-in is used; ignored once any user exists.')
+param firstAdminEmail string = ''
+param firstAdminName string = ''
+@description('Object ID of that person in Entra ID.')
+param firstAdminObjectId string = ''
+
+@description('Database, secrets and storage reachable only from a private network. Choose before the first deployment of the apps.')
+param privateNetworking bool = false
+
+@description('Zone-redundant database standby and apps. Not offered in every region or subscription.')
+param highAvailability bool = false
+
+param backupRetentionDays int = 7
+@description('Address of a server restored from backup. Empty: the server created by this template.')
+param databaseHostOverride string = ''
+param geoRedundantBackup bool = false
+
+@description('E-mail address for operational alerts. Empty: no alerts are created.')
+param alertEmail string = ''
+
+@description('Premium is needed only to give the queue a private endpoint too; it costs far more.')
+@allowed(['Basic', 'Standard', 'Premium'])
 param serviceBusSku string = 'Basic'
 
 param postgresSkuName string = 'Standard_B1ms'
@@ -74,10 +98,13 @@ param postgresSkuTier string = 'Burstable'
 param tags object = {
   workload: 'finflow-ai'
   environment: environmentName
-  dataClassification: 'synthetic'
+  dataClassification: environmentName == 'prod' ? 'confidential' : 'synthetic'
 }
 
 var suffix = uniqueString(resourceGroup().id, workloadName, environmentName)
+// The small dev database allows 35 connections and a rollout briefly runs old and new replicas side by side.
+var smallDatabase = postgresSkuTier == 'Burstable'
+var openAiParts = split(empty(azureOpenAiResourceId) ? '//${subscription().subscriptionId}//${resourceGroup().name}////' : azureOpenAiResourceId, '/')
 var baseName = '${workloadName}-${environmentName}'
 
 module monitoring 'modules/monitoring.bicep' = {
@@ -128,7 +155,10 @@ module postgres 'modules/postgres.bicep' = {
     adminPassword: postgresAdminPassword
     skuName: postgresSkuName
     skuTier: postgresSkuTier
-    highAvailability: environmentName == 'prod'
+    highAvailability: highAvailability
+    privateAccess: privateNetworking
+    backupRetentionDays: backupRetentionDays
+    geoRedundantBackup: geoRedundantBackup
   }
 }
 
@@ -140,6 +170,9 @@ module messaging 'modules/messaging.bicep' = {
     location: location
     tags: tags
     serviceBusSku: serviceBusSku
+    privateAccess: privateNetworking
+    storageRedundancy: highAvailability ? 'Standard_ZRS' : 'Standard_LRS'
+    blobRetentionDays: environmentName == 'prod' ? 90 : 7
   }
 }
 
@@ -150,9 +183,10 @@ module keyVault 'modules/keyvault.bicep' = {
     location: location
     tags: tags
     purgeProtection: environmentName == 'prod'
+    privateAccess: privateNetworking
     jwtSecret: jwtSecret
     entraClientSecret: entraClientSecret
-    databaseUrl: 'postgresql+asyncpg://${postgresAdminLogin}:${uriComponent(postgresAdminPassword)}@${postgres.outputs.fqdn}:5432/${postgres.outputs.databaseName}?ssl=require'
+    databaseUrl: 'postgresql+asyncpg://${postgresAdminLogin}:${uriComponent(postgresAdminPassword)}@${empty(databaseHostOverride) ? postgres.outputs.fqdn : databaseHostOverride}:5432/${postgres.outputs.databaseName}?ssl=require'
   }
 }
 
@@ -165,6 +199,28 @@ module roles 'modules/roles.bicep' = {
     serviceBusName: messaging.outputs.serviceBusName
     storageName: messaging.outputs.storageName
     frontendPrincipalId: frontendIdentity.outputs.principalId
+  }
+}
+
+module openAiRole 'modules/openai-role.bicep' = if (!empty(azureOpenAiResourceId)) {
+  name: 'openai-role'
+  scope: resourceGroup(openAiParts[2], openAiParts[4])
+  params: {
+    accountName: openAiParts[8]
+    principalId: identity.outputs.principalId
+  }
+}
+
+module network 'modules/network.bicep' = if (privateNetworking) {
+  name: 'network'
+  params: {
+    name: baseName
+    location: location
+    tags: tags
+    postgresId: postgres.outputs.id
+    keyVaultId: keyVault.outputs.id
+    storageId: messaging.outputs.storageId
+    serviceBusId: serviceBusSku == 'Premium' ? messaging.outputs.serviceBusId : ''
   }
 }
 
@@ -195,6 +251,32 @@ module apps 'modules/containerapps.bicep' = if (deployApps) {
     seedDemoData: seedDemoData
     entraTenantId: entraTenantId
     entraClientId: entraClientId
+    firstAdminEmail: firstAdminEmail
+    firstAdminName: firstAdminName
+    firstAdminObjectId: firstAdminObjectId
+    appsSubnetId: privateNetworking ? network!.outputs.appsSubnetId : ''
+    zoneRedundant: highAvailability
+    minReplicas: environmentName == 'prod' ? 2 : 1
+    maxBackendReplicas: smallDatabase ? 1 : 4
+    dbPoolSize: smallDatabase ? 5 : 10
+    dbMaxOverflow: smallDatabase ? 5 : 10
+    checkpointerPoolSize: smallDatabase ? 4 : 10
+  }
+}
+
+module alerts 'modules/alerts.bicep' = if (!empty(alertEmail)) {
+  name: 'alerts'
+  params: {
+    name: baseName
+    location: location
+    tags: tags
+    email: alertEmail
+    postgresId: postgres.outputs.id
+    serviceBusId: messaging.outputs.serviceBusId
+    logAnalyticsId: monitoring.outputs.logAnalyticsId
+    backendAppId: deployApps ? apps!.outputs.backendId : ''
+    frontendAppId: deployApps ? apps!.outputs.frontendId : ''
+    backendAppName: deployApps ? apps!.outputs.backendName : ''
   }
 }
 
@@ -204,4 +286,6 @@ output keyVaultName string = keyVault.outputs.name
 output postgresFqdn string = postgres.outputs.fqdn
 output serviceBusNamespace string = messaging.outputs.serviceBusFqdn
 output frontendUrl string = deployApps ? apps!.outputs.frontendUrl : ''
+output entraRedirectUri string = deployApps ? apps!.outputs.entraRedirectUri : ''
+output backendAppName string = deployApps ? apps!.outputs.backendName : ''
 output managedIdentityClientId string = identity.outputs.clientId

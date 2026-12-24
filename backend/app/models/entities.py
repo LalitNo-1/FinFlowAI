@@ -41,6 +41,16 @@ class User(IdMixin, TimestampMixin, Base):
     )
 
 
+class SignupRequest(IdMixin, TimestampMixin, Base):
+    """Someone asked for an account. Not a user: it grants nothing until an administrator approves it with a role."""
+
+    __tablename__ = "signup_requests"
+
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    full_name: Mapped[str] = mapped_column(String(200))
+    hashed_password: Mapped[str] = mapped_column(String(200))
+
+
 class Merchant(IdMixin, TimestampMixin, Base):
     """Synthetic merchant directory (backs the mock Merchant API)."""
 

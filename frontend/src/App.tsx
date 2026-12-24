@@ -10,6 +10,8 @@ import CaseDetailPage from "@/pages/CaseDetailPage";
 import AgentsPage from "@/pages/AgentsPage";
 import AuditPage from "@/pages/AuditPage";
 import ConnectorsPage from "@/pages/ConnectorsPage";
+import SignUpPage from "@/pages/SignUpPage";
+import UsersPage from "@/pages/UsersPage";
 import PoliciesPage from "@/pages/PoliciesPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -30,6 +32,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/signup" element={<SignUpPage />} />
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route index element={<OverviewPage />} />
         <Route path="alerts" element={<AlertsPage />} />
@@ -38,6 +41,7 @@ export default function App() {
         <Route path="agents" element={<AgentsPage />} />
         <Route path="audit" element={<RequirePerm perm="view_audit"><AuditPage /></RequirePerm>} />
         <Route path="policies" element={<RequirePerm perm="view_policy"><PoliciesPage /></RequirePerm>} />
+        <Route path="users" element={<RequirePerm perm="manage_users"><UsersPage /></RequirePerm>} />
         <Route path="connectors" element={<ConnectorsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

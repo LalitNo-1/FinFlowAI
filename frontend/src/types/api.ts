@@ -7,6 +7,7 @@ export type RiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export interface Page<T> { items: T[]; total: number; page: number; page_size: number }
 
 export interface User { id: string; email: string; full_name: string; role: Role; is_active: boolean }
+export interface SignupRequest { id: string; email: string; full_name: string; created_at: string }
 export interface TokenResponse { access_token: string; token_type: string; expires_in: number; user: User; permissions: string[] }
 export interface MeResponse { user: User; permissions: string[] }
 

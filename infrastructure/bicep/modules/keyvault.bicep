@@ -2,6 +2,7 @@ param name string
 param location string
 param tags object
 param purgeProtection bool = false
+param privateAccess bool = false
 @secure()
 param jwtSecret string
 @secure()
@@ -20,7 +21,9 @@ resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
     enableSoftDelete: true
     softDeleteRetentionInDays: 30
     enablePurgeProtection: purgeProtection ? true : null
-    publicNetworkAccess: 'Enabled'
+    // Secrets are written by the template through Azure's management plane, which these rules do not affect.
+    publicNetworkAccess: privateAccess ? 'Disabled' : 'Enabled'
+    networkAcls: { bypass: 'AzureServices', defaultAction: privateAccess ? 'Deny' : 'Allow' }
   }
 }
 
@@ -42,5 +45,6 @@ resource entra 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(entra
   properties: { value: entraClientSecret }
 }
 
+output id string = kv.id
 output name string = kv.name
 output uri string = kv.properties.vaultUri

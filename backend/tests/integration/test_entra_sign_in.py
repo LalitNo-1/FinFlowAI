@@ -119,7 +119,7 @@ async def test_state_is_bound_to_browser_and_single_use(client: Any, sf: Any, en
 
 
 async def test_passwords_refused_in_entra_mode_and_sso_hidden_in_local_mode(client: Any, sf: Any, monkeypatch: Any) -> None:
-    assert (await client.get(f"{API}/config")).json() == {"mode": "local"}
+    assert (await client.get(f"{API}/config")).json() == {"mode": "local", "first_account": False}
     assert (await client.get(f"{API}/sso/start")).status_code == 404
     monkeypatch.setattr(get_settings(), "auth_mode", "entra")
     r = await client.post(f"{API}/login", json={"email": "admin@finflow.demo", "password": "FinFlow!Demo1"})

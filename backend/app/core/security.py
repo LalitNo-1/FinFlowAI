@@ -37,6 +37,7 @@ class Permission(str, enum.Enum):
     APPROVE_DISPOSITION = "approve_disposition"  # second person on a dual-control decision
     VIEW_POLICY = "view_policy"
     MANAGE_POLICY = "manage_policy"  # draft and publish risk policy versions (never both on one version)
+    MANAGE_USERS = "manage_users"  # approve or decline sign-ups and choose the role
     MANAGE_INTEGRATIONS = "manage_integrations"  # issue and revoke transaction-feed credentials
 
 
@@ -62,6 +63,15 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
 
 def has_permission(role: Role | str, permission: Permission) -> bool:
     return permission in ROLE_PERMISSIONS.get(Role(role), frozenset())
+
+
+def password_problem(password: str) -> str | None:
+    """Why a new password is not acceptable, or None."""
+    if len(password) < 12:
+        return "The password must have at least 12 characters"
+    if len(password.encode()) > 72:  # bcrypt ignores everything after 72 bytes
+        return "The password is too long (at most 72 bytes)"
+    return None
 
 
 def hash_password(password: str) -> str:

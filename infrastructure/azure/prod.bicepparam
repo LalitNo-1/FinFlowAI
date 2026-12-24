@@ -1,5 +1,5 @@
 // Production parameters: no demo seed, Azure OpenAI (existing resource), zone-redundant Postgres,
-// Standard Service Bus (duplicate detection), Key Vault purge protection.
+// Standard Service Bus (duplicate detection), Key Vault purge protection, private networking, 35-day backups, alerts.
 using '../bicep/main.bicep'
 
 param workloadName = 'finflow'
@@ -13,10 +13,20 @@ param jwtSecret = readEnvironmentVariable('FINFLOW_JWT_SECRET')
 param entraTenantId = readEnvironmentVariable('FINFLOW_ENTRA_TENANT_ID')
 param entraClientId = readEnvironmentVariable('FINFLOW_ENTRA_CLIENT_ID')
 param entraClientSecret = readEnvironmentVariable('FINFLOW_ENTRA_CLIENT_SECRET')
-param llmProvider = 'azure_openai'
+param firstAdminEmail = readEnvironmentVariable('FINFLOW_ADMIN_EMAIL', '')
+param firstAdminName = readEnvironmentVariable('FINFLOW_ADMIN_NAME', '')
+param firstAdminObjectId = readEnvironmentVariable('FINFLOW_ADMIN_OBJECT_ID', '')
+param llmProvider = readEnvironmentVariable('FINFLOW_LLM_PROVIDER', 'azure_openai')
 param azureOpenAiEndpoint = readEnvironmentVariable('AZURE_OPENAI_ENDPOINT', '')
 param azureOpenAiDeployment = readEnvironmentVariable('AZURE_OPENAI_DEPLOYMENT', '')
+param azureOpenAiResourceId = readEnvironmentVariable('AZURE_OPENAI_RESOURCE_ID', '')
 param seedDemoData = false
-param serviceBusSku = 'Standard'
+param privateNetworking = true
+param highAvailability = bool(readEnvironmentVariable('FINFLOW_HIGH_AVAILABILITY', 'true'))
+param backupRetentionDays = 35
+param geoRedundantBackup = bool(readEnvironmentVariable('FINFLOW_GEO_BACKUP', 'false'))
+param databaseHostOverride = readEnvironmentVariable('FINFLOW_DATABASE_HOST', '')
+param alertEmail = readEnvironmentVariable('FINFLOW_ALERT_EMAIL')
+param serviceBusSku = readEnvironmentVariable('FINFLOW_SERVICEBUS_SKU', 'Standard')
 param postgresSkuName = 'Standard_D2ds_v5'
 param postgresSkuTier = 'GeneralPurpose'

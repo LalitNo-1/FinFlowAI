@@ -27,7 +27,7 @@ def redact(value: Any) -> Any:
     return value
 
 
-class _ContextFilter(logging.Filter):
+class ContextFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.correlation_id = correlation_id_var.get()
         for key, val in list(record.__dict__.items()):
@@ -43,11 +43,11 @@ class _ContextFilter(logging.Filter):
 def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter("%(asctime)s %(levelname)s %(name)s %(message)s %(correlation_id)s"))
-    handler.addFilter(_ContextFilter())
+    handler.addFilter(ContextFilter())
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level.upper())
-    for noisy in ("sqlalchemy.engine", "httpx", "aiosqlite", "asyncio"):
+    for noisy in ("sqlalchemy.engine", "httpx", "aiosqlite", "asyncio", "azure", "uamqp"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
