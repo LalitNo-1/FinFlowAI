@@ -43,9 +43,9 @@ def _perms(role: str) -> list[str]:
     return sorted(p.value for p in ROLE_PERMISSIONS[Role(role)])
 
 
-@router.post("/login", response_model=TokenResponse, summary="Demo login (JWT)")
+@router.post("/login", response_model=TokenResponse, summary="Sign in with email and password")
 async def login(body: LoginRequest, db: DB) -> TokenResponse:
-    if get_settings().auth_mode != "local":
+    if get_settings().auth_mode == "entra":
         raise Unauthorized("Password sign-in is disabled. Use your organisation account.")
     email = body.email.lower()
     wait = await login_throttle.retry_after(db, email)
@@ -54,7 +54,9 @@ async def login(body: LoginRequest, db: DB) -> TokenResponse:
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     pending = None if user else (await db.execute(select(SignupRequest).where(SignupRequest.email == email))).scalar_one_or_none()
     known = user or pending
-    password_ok = verify_password(body.password, known.hashed_password if known else _DUMMY_HASH)
+    # Accounts that sign in only with Microsoft have no usable hash; they must answer as slowly as the rest.
+    usable = known is not None and known.hashed_password.startswith("$2")
+    password_ok = verify_password(body.password, known.hashed_password if usable else _DUMMY_HASH) and usable
     if pending is not None and password_ok:  # only the person who chose the password learns the account's state
         raise Unauthorized("Your account is waiting for an administrator to approve it.")
     if user is None or not user.is_active or not password_ok:
@@ -103,7 +105,7 @@ async def _first_account(db: DB) -> bool:
 
 @router.post("/signup", response_model=SignupOut, status_code=202, summary="Ask for an account (public); an administrator approves it")
 async def signup(body: SignupBody, db: DB) -> SignupOut:
-    if get_settings().auth_mode != "local":
+    if get_settings().auth_mode == "entra":
         raise NotFoundError("sign-up is not available; use your organisation account")
     if problem := password_problem(body.password):
         raise ValidationFailed(problem)
@@ -194,7 +196,7 @@ class SsoExchangeRequest(BaseModel):
 
 
 def _require_entra() -> None:
-    if get_settings().auth_mode != "entra":
+    if get_settings().auth_mode == "local":
         raise NotFoundError("single sign-on is not enabled")
 
 

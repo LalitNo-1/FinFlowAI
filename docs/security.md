@@ -97,13 +97,14 @@ Authentication is JWT (HS256) with bcrypt-hashed passwords. Tokens carry and req
 holds across every API replica. Unknown e-mails take the same bcrypt time. Invalid, expired or revoked-user
 tokens are audited as `AUTHENTICATION_REJECTED` (reason and endpoint only, never the token); requests with no
 token are not, to keep probes out of the audit log. nginx also rate-limits `/auth/login` per client.
-Sign-up (`/auth/signup`, off with Entra) stores a request that grants nothing until an administrator approves it and
+Sign-up (`/auth/signup`, off with `AUTH_MODE=entra`) stores a request that grants nothing until an administrator approves it and
 chooses the role. The answer is the same when the e-mail is taken, a waiting request is never overwritten, at most 100
 can wait, and nginx rate-limits it. E-mail ownership is not verified, so administrators confirm with the person.
 `/auth/users` shows other users' e-mail addresses only to roles that can assign cases. Demo accounts exist
 only in the synthetic seed.
 
-**Organisation sign-in** (`AUTH_MODE=entra`) turns password login off. It uses authorization code + PKCE, checks state,
+**Organisation sign-in** (`AUTH_MODE=entra`) turns password login off; `AUTH_MODE=both` keeps it on
+beside Microsoft sign-in, for people outside the directory. Password accounts have no multi-factor check. It uses authorization code + PKCE, checks state,
 nonce, signature, issuer, audience and directory, and hands the browser a single-use code tied to an HttpOnly cookie, so
 no token appears in a URL. Accounts are linked by directory object id, never by e-mail alone, and roles come from
 FinFlow. The FinFlow session token then lasts until it expires. Add people with

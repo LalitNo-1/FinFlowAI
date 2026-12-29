@@ -44,8 +44,9 @@ class Settings(BaseSettings):
     # Demo mode: load the synthetic dataset and demo accounts on start, and allow scenario replay. Off by default.
     seed_on_start: bool = False
 
-    # Sign-in: "local" = email + password accounts; "entra" = Microsoft Entra ID only (passwords are refused).
-    auth_mode: Literal["local", "entra"] = "local"
+    # Sign-in: "local" = email + password accounts; "entra" = Microsoft Entra ID only (passwords are refused);
+    # "both" = either one, so people outside the Entra directory can sign up with any email.
+    auth_mode: Literal["local", "entra", "both"] = "local"
     entra_tenant_id: str | None = None
     entra_client_id: str | None = None
     entra_client_secret: str | None = None
@@ -128,7 +129,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _entra_complete(self) -> Settings:
-        if self.auth_mode != "entra":
+        if self.auth_mode == "local":
             return self
         import uuid
         from urllib.parse import urlsplit
@@ -137,9 +138,9 @@ class Settings(BaseSettings):
             self.entra_tenant_id = str(uuid.UUID(self.entra_tenant_id or ""))
             self.entra_client_id = str(uuid.UUID(self.entra_client_id or ""))
         except ValueError:
-            raise ValueError("AUTH_MODE=entra needs ENTRA_TENANT_ID and ENTRA_CLIENT_ID as GUIDs (not 'common')") from None
+            raise ValueError("AUTH_MODE=entra or both needs ENTRA_TENANT_ID and ENTRA_CLIENT_ID as GUIDs (not 'common')") from None
         if not self.entra_client_secret:
-            raise ValueError("AUTH_MODE=entra needs ENTRA_CLIENT_SECRET")
+            raise ValueError("AUTH_MODE=entra or both needs ENTRA_CLIENT_SECRET")
         u = urlsplit(self.entra_redirect_uri or "")
         local = self.environment in ("local", "test") and u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1")
         if (not (u.scheme == "https" or local) or not u.hostname or u.username or u.query or u.fragment

@@ -66,7 +66,7 @@ interface PolicyDraft { parameters: RiskParameters; references: PolicyReference[
 
 export const api = {
   login: (email: string, password: string) => post<TokenResponse>("/auth/login", { email, password }),
-  authConfig: () => request<{ mode: "local" | "entra"; first_account: boolean }>("/auth/config"),
+  authConfig: () => request<{ mode: "local" | "entra" | "both"; first_account: boolean }>("/auth/config"),
   signup: (body: { full_name: string; email: string; password: string }) => post<{ status: "active" | "pending" }>("/auth/signup", body),
   signups: () => request<SignupRequest[]>("/auth/signups"),
   approveSignup: (id: string, role: Role) => post<User>(`/auth/signups/${id}/approve`, { role }),

@@ -7,7 +7,7 @@
   python -m app.manage_users link --email a.khan@bank.example --object-id <Entra object ID>
   python -m app.manage_users deactivate --email a.khan@bank.example
 
-Passwords are typed at a prompt, never on the command line, and work only with AUTH_MODE=local.
+Passwords are typed at a prompt, never on the command line, and do not work with AUTH_MODE=entra.
 The object ID is on the person's page in the Entra admin centre. Every change is written to the audit log.
 """
 from __future__ import annotations
@@ -85,8 +85,8 @@ async def run(args: argparse.Namespace, db: AsyncSession, directory_id: str | No
 async def bootstrap(db: AsyncSession, s: Settings) -> str:
     """First administrator of a deployment with organisation sign-in, named by whoever deploys it. Runs on every start and
     does nothing once any user exists, so it can neither create a second administrator nor restore a removed one."""
-    if s.auth_mode != "entra" or not s.first_admin_object_id or not s.first_admin_email:
-        return "bootstrap: skipped (needs AUTH_MODE=entra, FIRST_ADMIN_EMAIL and FIRST_ADMIN_OBJECT_ID)"
+    if s.auth_mode == "local" or not s.first_admin_object_id or not s.first_admin_email:
+        return "bootstrap: skipped (needs AUTH_MODE=entra or both, FIRST_ADMIN_EMAIL and FIRST_ADMIN_OBJECT_ID)"
     if db.bind.dialect.name == "postgresql":
         await db.execute(text("SELECT pg_advisory_xact_lock(7401202614)"))  # same lock as sign-up
     if (await db.execute(select(func.count()).select_from(User))).scalar_one():
@@ -103,7 +103,7 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument("--name", required=True)
     add.add_argument("--role", required=True, choices=[r.value for r in Role])
     add.add_argument("--object-id")
-    add.add_argument("--password", action="store_true", help="ask for a password (local sign-in)")
+    add.add_argument("--password", action="store_true", help="ask for a password")
     sub.add_parser("bootstrap", help="create the first administrator from FIRST_ADMIN_* settings (used at container start)")
     lk = sub.add_parser("link")
     lk.add_argument("--object-id", required=True)

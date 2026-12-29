@@ -34,12 +34,12 @@ Permissions are enforced on the backend (see [security.md](security.md#rbac)); a
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/auth/config` | `{mode: "local" or "entra", first_account}`, so the console shows the right sign-in |
+| GET | `/auth/config` | `{mode: "local", "entra" or "both", first_account}`, so the console shows the right sign-in |
 | GET | `/auth/sso/start` | redirect to Microsoft (authorization code + PKCE) |
 | GET | `/auth/sso/callback` | Microsoft returns here; redirects to `/login#sso=<single-use code>` or `#sso_error=failed` / `not_linked` |
 | POST | `/auth/sso/exchange` | `{code}` → same response as login; valid once, only in the browser that started the sign-in |
 | POST | `/auth/login` | refused when `AUTH_MODE=entra`. `{email, password}` → `{access_token, token_type, expires_in, user}` |
-| POST | `/auth/signup` | public, `AUTH_MODE=local` only. `{email, full_name, password}` → `{status: "pending"}`; `"active"` only for the first account on a local installation |
+| POST | `/auth/signup` | public, off when `AUTH_MODE=entra`. `{email, full_name, password}` → `{status: "pending"}`; `"active"` only for the first account on a local installation |
 | GET | `/auth/signups` | manage_users (admin): sign-ups waiting for approval |
 | POST | `/auth/signups/{id}/approve` | manage_users: `{role}` → creates the account |
 | POST | `/auth/signups/{id}/decline` | manage_users: deletes the request |

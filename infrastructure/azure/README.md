@@ -80,6 +80,7 @@ export FINFLOW_ALERT_EMAIL='<who receives alerts>'
 |----------|-------|
 | `FINFLOW_ENTRA_TENANT_ID`, `FINFLOW_ENTRA_CLIENT_ID`, `FINFLOW_ENTRA_CLIENT_SECRET` | the registration |
 | `FINFLOW_ADMIN_EMAIL`, `FINFLOW_ADMIN_NAME`, `FINFLOW_ADMIN_OBJECT_ID` | the first administrator; created on first start, ignored once any user exists |
+| `FINFLOW_PASSWORD_SIGN_IN` (default `true`) | any email can sign up with a password and waits for an administrator's approval; `false` allows Microsoft sign-in only |
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_RESOURCE_ID` | or `FINFLOW_LLM_PROVIDER=mock` |
 | `FINFLOW_HIGH_AVAILABILITY` (default `true`) | `false` if your region or subscription has no zone-redundant PostgreSQL |
 | `FINFLOW_GEO_BACKUP` (default `false`) | `true` to copy backups to the paired region |
@@ -165,6 +166,8 @@ log. Azure sends a confirmation to the address first. Add a cost budget in the A
   (schema failures, replayable from the Alerts page). Investigations left unfinished are re-queued automatically.
 * **New version**: steps 3 and 4 with a new `--tag`. Migrations run at start; the old version serves until the new one is ready.
 * **Go back**: step 4 with the previous tag. A migration is not undone by this; restore the database if the data is wrong.
+* **Forgotten password**: open a shell in the backend (step 5) and run
+  `python -m app.manage_users set-password --email <email>`. FinFlow sends no e-mail, so there is no reset link.
 * **Restore the database** to a point in time. This creates a *new* server and leaves the old one untouched:
   `az postgres flexible-server restore -g <rg> -n <new-name> --source-server <server> --restore-time <UTC time>`.
   In `prod`, add a private endpoint for it in the `endpoints` subnet, using the existing private DNS zone. Then set

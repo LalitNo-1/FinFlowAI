@@ -20,7 +20,7 @@ const show = (first_account: boolean) => {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SignUpPage /></MemoryRouter></QueryClientProvider>);
 };
 const fill = (password: string, repeat: string) => {
-  const values: Record<string, string> = { "Full name": "A Khan", "Work email": "a@bank.example", Password: password, "Repeat password": repeat };
+  const values: Record<string, string> = { "Full name": "A Khan", "Email": "a@bank.example", Password: password, "Repeat password": repeat };
   Object.entries(values).forEach(([label, value]) => fireEvent.change(screen.getByLabelText(label), { target: { value } }));
   fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 };

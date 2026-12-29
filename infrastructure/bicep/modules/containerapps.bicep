@@ -22,6 +22,8 @@ param azureOpenAiDeployment string
 param seedDemoData bool
 param entraTenantId string
 param entraClientId string
+@description('With Entra sign-in: also let people sign up with any email and a password.')
+param passwordSignIn bool = false
 param firstAdminEmail string
 param firstAdminName string
 param firstAdminObjectId string
@@ -117,7 +119,7 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'CHECKPOINTER_POOL_SIZE', value: string(checkpointerPoolSize) }
             { name: 'LOG_LEVEL', value: 'INFO' }
           ], useEntra ? [
-            { name: 'AUTH_MODE', value: 'entra' }
+            { name: 'AUTH_MODE', value: passwordSignIn ? 'both' : 'entra' }
             { name: 'ENTRA_TENANT_ID', value: entraTenantId }
             { name: 'ENTRA_CLIENT_ID', value: entraClientId }
             { name: 'ENTRA_REDIRECT_URI', value: '${frontendOrigin}/api/v1/auth/sso/callback' }

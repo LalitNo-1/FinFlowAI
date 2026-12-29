@@ -55,7 +55,7 @@ if [[ $PUSH -eq 0 ]]; then
   [[ ${#FINFLOW_PG_PASSWORD} -ge 12 && ${#FINFLOW_PG_PASSWORD} -le 128 && $kinds -ge 3 ]] ||
     fail "FINFLOW_PG_PASSWORD needs 12-128 characters from three of: lower case, upper case, digits, symbols"
   # Empty strings would override the defaults in the parameter file.
-  for v in FINFLOW_LLM_PROVIDER FINFLOW_HIGH_AVAILABILITY FINFLOW_GEO_BACKUP FINFLOW_SERVICEBUS_SKU; do
+  for v in FINFLOW_LLM_PROVIDER FINFLOW_HIGH_AVAILABILITY FINFLOW_GEO_BACKUP FINFLOW_SERVICEBUS_SKU FINFLOW_PASSWORD_SIGN_IN; do
     [[ -n "${!v:-}" ]] || unset "$v"
   done
 fi

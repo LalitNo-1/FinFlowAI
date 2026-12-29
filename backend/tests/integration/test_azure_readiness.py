@@ -46,9 +46,10 @@ async def test_readiness_fails_when_the_database_is_down(client: Any) -> None:
         app.dependency_overrides.pop(get_db)
 
 
-async def test_first_administrator_is_created_once(sf: Any) -> None:
+@pytest.mark.parametrize("mode", ["entra", "both"])
+async def test_first_administrator_is_created_once(sf: Any, mode: str) -> None:
     await _remove_users(sf)
-    s = SimpleNamespace(auth_mode="entra", entra_tenant_id=str(uuid.uuid4()), first_admin_email="Ops@bank.example",
+    s = SimpleNamespace(auth_mode=mode, entra_tenant_id=str(uuid.uuid4()), first_admin_email="Ops@bank.example",
                         first_admin_name="Ops", first_admin_object_id=str(uuid.uuid4()))
     async with sf() as db:
         assert "ops@bank.example (ADMIN)" in await bootstrap(db, s)  # type: ignore[arg-type]

@@ -126,6 +126,41 @@ async def test_passwords_refused_in_entra_mode_and_sso_hidden_in_local_mode(clie
     assert r.status_code == 401
 
 
+async def test_both_modes_together(client: Any, sf: Any, admin: Any, entra_mode: dict, monkeypatch: Any) -> None:
+    monkeypatch.setattr(get_settings(), "auth_mode", "both")
+    assert (await client.get(f"{API}/config")).json() == {"mode": "both", "first_account": False}
+    # Any email: sign up, wait for approval, then sign in with the password.
+    body = {"email": "someone@gmail.example", "full_name": "Some One", "password": "a long test password"}
+    login = {"email": body["email"], "password": body["password"]}
+    assert (await client.post(f"{API}/signup", json=body)).json() == {"status": "pending"}
+    assert (await client.post(f"{API}/login", json=login)).status_code == 401
+    [req] = (await client.get(f"{API}/signups", headers=admin)).json()
+    assert (await client.post(f"{API}/signups/{req['id']}/approve", json={"role": "ANALYST"}, headers=admin)).status_code == 200
+    assert (await client.post(f"{API}/login", json=login)).json()["user"]["role"] == "ANALYST"
+    # Microsoft sign-in still works, and still only for linked people.
+    assert await finish(client, await begin(client, entra_mode)) == "sso_error=not_linked"
+    await link(sf)
+    assert (await finish(client, await begin(client, entra_mode))).startswith("sso=")
+
+
+async def test_microsoft_only_account_never_accepts_a_password(client: Any, sf: Any, entra_mode: dict, monkeypatch: Any) -> None:
+    from app.api.v1 import auth
+
+    monkeypatch.setattr(get_settings(), "auth_mode", "both")
+    async with sf() as s:
+        await run(parser().parse_args(["add", "--email", "ms@bank.example", "--name", "M", "--role", "ADMIN", "--object-id", OID]), s, TENANT)
+    checked: list[str] = []
+    monkeypatch.setattr(auth, "verify_password", lambda p, h: checked.append(h) or True)  # even if the check said yes
+    for email in ("ms@bank.example", "nobody@bank.example"):
+        r = await client.post(f"{API}/login", json={"email": email, "password": "!"})
+        assert r.status_code == 401 and r.json()["error"]["message"] == "Invalid email or password"
+    assert checked == [auth._DUMMY_HASH] * 2  # same work for both, so timing does not reveal the account
+    # Signing up with that person's email neither adds a password nor reveals the account.
+    r = await client.post(f"{API}/signup", json={"email": "ms@bank.example", "full_name": "Not Them", "password": "a stranger's password"})
+    assert r.json() == {"status": "pending"}
+    assert (await get_user(sf, "ms@bank.example")).hashed_password == "!"
+
+
 async def test_operator_tool_creates_user_without_password(sf: Any) -> None:
     from app.core.security import verify_password
 
@@ -142,6 +177,9 @@ def test_incomplete_entra_configuration_refuses_to_start() -> None:
     ok = {"auth_mode": "entra", "entra_tenant_id": TENANT, "entra_client_id": CLIENT, "entra_client_secret": "x",
           "entra_redirect_uri": "https://c.example/api/v1/auth/sso/callback", "_env_file": None}
     Settings(**ok)
+    Settings(**{**ok, "auth_mode": "both"})
+    with pytest.raises(ValueError):
+        Settings(**{**ok, "auth_mode": "both", "entra_client_secret": None})
     for bad in ({"entra_tenant_id": "common"}, {"entra_client_secret": None}, {"entra_redirect_uri": "http://c.example/api/v1/auth/sso/callback"},
                 {"entra_redirect_uri": "https://c.example/elsewhere"}):
         with pytest.raises(ValueError):

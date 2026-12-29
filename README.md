@@ -82,7 +82,7 @@ Risk engine ─► event envelope ─► intake (validate · dedupe · dead-lett
   admin approves it.
 * **Raw transactions or alerts** — a bank system can send plain transactions; the platform works out the risk
   signals from the account's history and raises the alerts itself.
-* **Organisation sign-in** — Microsoft Entra ID for real deployments; demo accounts are for local use.
+* **Sign-in** — any email with a password (an administrator approves each sign-up), Microsoft Entra ID, or both.
 * **Evidence-backed** — every evidence record cites its source system and record id; unavailable data
   is marked unknown, never fabricated.
 * **Exactly-once outcomes** — idempotency keys on cases and dispositions, reconcile-before-retry on

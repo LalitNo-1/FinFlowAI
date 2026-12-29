@@ -62,7 +62,7 @@ export default function SignUpPage() {
     <AuthShell title="Create an account" intro={first ? "This is the first account, so it will be the administrator." : "An administrator approves new accounts and chooses the role."}>
       <form onSubmit={submit} className="mt-6 space-y-4">
         <div><Label htmlFor="full_name">Full name</Label><Input id="full_name" autoComplete="name" minLength={2} maxLength={100} value={form.full_name} onChange={set("full_name")} required /></div>
-        <div><Label htmlFor="email">Work email</Label><Input id="email" type="email" autoComplete="username" value={form.email} onChange={set("email")} required /></div>
+        <div><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="username" value={form.email} onChange={set("email")} required /></div>
         <div>
           <Label htmlFor="password">Password</Label>
           <Input id="password" type="password" autoComplete="new-password" aria-describedby="password-hint" value={form.password} onChange={set("password")} required />

@@ -21,8 +21,10 @@ const DEMO_USERS = [
 export default function LoginPage() {
   const { user, login, loginWithSsoCode } = useAuth();
   const config = useQuery({ queryKey: ["authConfig"], queryFn: api.authConfig, staleTime: Infinity, retry: 1 });
-  const sso = config.data?.mode === "entra";
-  const demo = DEMO_MODE && !sso;
+  const mode = config.data?.mode;
+  const microsoft = mode === "entra" || mode === "both";
+  const passwords = mode !== "entra";
+  const demo = DEMO_MODE && !microsoft;
   const nav = useNavigate();
   const loc = useLocation() as { state?: { from?: string } };
   const [email, setEmail] = useState(DEMO_MODE ? "analyst@finflow.demo" : "");
@@ -42,7 +44,7 @@ export default function LoginPage() {
     handled.current = true;
     window.history.replaceState(window.history.state, "", window.location.pathname);
     if (problem) {
-      setError(problem === "not_linked" ? "Your organisation account is not set up in FinFlow. Ask an administrator to add you." : "Sign-in did not complete. Try again.");
+      setError(problem === "not_linked" ? "Your Microsoft account is not set up in FinFlow. Ask an administrator to add you." : "Sign-in did not complete. Try again.");
       return;
     }
     setBusy(true);
@@ -66,21 +68,18 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell title="Sign in" intro={sso ? "Use your organisation account." : demo ? "Use a demo account below." : "Sign in with your FinFlow account."}>
+    <AuthShell title="Sign in" intro={!passwords ? "Use your organisation account." : demo ? "Use a demo account below." : "Sign in with your FinFlow account."}>
           {expired && <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">Your session expired. Sign in again to continue.</div>}
-          {sso ? (
-            <div className="mt-6 space-y-4">
-              {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</div>}
-              <Button className="w-full" disabled={busy} onClick={() => window.location.assign(api.ssoStartUrl)}>{busy ? "Signing in…" : "Sign in with Microsoft"}</Button>
-            </div>
-          ) : <form onSubmit={submit} className="mt-6 space-y-4">
+          {error && <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</div>}
+          {passwords && <form onSubmit={submit} className="mt-6 space-y-4">
             <div><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
             <div><Label htmlFor="password">Password</Label><Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
-            {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
             <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           </form>}
+          {passwords && microsoft && <div className="mt-6 flex items-center gap-3 text-xs text-ink-muted"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>}
+          {microsoft && <Button variant={passwords ? "outline" : "default"} className="mt-6 w-full" disabled={busy} onClick={() => window.location.assign(api.ssoStartUrl)}>{busy && !passwords ? "Signing in…" : "Sign in with Microsoft"}</Button>}
 
-          {config.data?.mode === "local" && <p className="mt-6 text-sm text-ink-muted">No account yet? <Link to="/signup" className="font-medium text-brand-700 hover:underline">Create an account</Link></p>}
+          {mode && passwords && <p className="mt-6 text-sm text-ink-muted">No account yet? <Link to="/signup" className="font-medium text-brand-700 hover:underline">Create an account</Link></p>}
 
           {demo && <div className="mt-8">
             <h2 className="text-sm font-semibold text-ink">Demo accounts</h2>

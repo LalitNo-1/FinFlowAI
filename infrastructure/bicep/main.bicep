@@ -42,11 +42,14 @@ param postgresAdminPassword string
 @description('JWT signing secret (stored in Key Vault).')
 param jwtSecret string
 
-@description('Entra ID directory (tenant) ID. With entraClientId and entraClientSecret, sign-in uses Entra ID only; empty keeps local accounts.')
+@description('Entra ID directory (tenant) ID. With entraClientId and entraClientSecret, sign-in uses Entra ID; empty keeps local accounts.')
 param entraTenantId string = ''
 
 @description('Entra ID application (client) ID of the FinFlow console registration.')
 param entraClientId string = ''
+
+@description('With Entra sign-in: also let people sign up with any email and a password. An administrator approves each one.')
+param passwordSignIn bool = false
 
 @secure()
 @description('Client secret of that registration (stored in Key Vault).')
@@ -251,6 +254,7 @@ module apps 'modules/containerapps.bicep' = if (deployApps) {
     seedDemoData: seedDemoData
     entraTenantId: entraTenantId
     entraClientId: entraClientId
+    passwordSignIn: passwordSignIn
     firstAdminEmail: firstAdminEmail
     firstAdminName: firstAdminName
     firstAdminObjectId: firstAdminObjectId
